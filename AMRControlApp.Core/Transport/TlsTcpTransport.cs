@@ -11,36 +11,64 @@ public sealed class TlsTcpTransport : IAsyncDisposable
     private TcpClient? _tcp;
     private SslStream? _ssl;
 
-    public bool IsConnected => _tcp?.Connected == true && _ssl is not null;
+    /// <summary>
+    /// Requires a connected TCP client and an authenticated TLS or usable plain stream.
+    /// TcpClient.Connected does not detect remote disconnection; reception or a watchdog does.
+    /// </summary>
+    public bool IsConnected
+    {
+        get
+        {
+            var tcp = _tcp;
+            var ssl = _ssl;
+            var plain = _plain;
+            try
+            {
+                return tcp?.Connected == true &&
+                    (ssl is not null ? ssl.IsAuthenticated && ssl.CanRead && ssl.CanWrite
+                        : plain is not null && plain.CanRead && plain.CanWrite);
+            }
+            catch (ObjectDisposedException) { return false; }
+        }
+    }
 
     /// <param name="useTls">False only for lab/testing networks.</param>
     /// <param name="pinnedThumbprint">SHA-256 thumbprint (hex) of the PLC certificate. If null, default validation is used.</param>
     public async Task ConnectAsync(string host, int port, bool useTls, string? pinnedThumbprint, CancellationToken ct)
     {
-        _tcp = new TcpClient { NoDelay = true };
-        await _tcp.ConnectAsync(host, port, ct);
-
-        var net = _tcp.GetStream();
-        if (!useTls)
+        await DisposeAsync();
+        try
         {
-            _ssl = null;
-            _plain = net;
-            return;
+            _tcp = new TcpClient { NoDelay = true };
+            await _tcp.ConnectAsync(host, port, ct);
+
+            var net = _tcp.GetStream();
+            if (!useTls)
+            {
+                _plain = net;
+                return;
+            }
+
+            _ssl = new SslStream(net, false, (_, cert, _, errors) =>
+            {
+                if (string.IsNullOrWhiteSpace(pinnedThumbprint)) return errors == SslPolicyErrors.None;
+                if (cert is null) return false;
+                var hash = Convert.ToHexString(SHA256.HashData(cert.GetRawCertData()));
+                return string.Equals(hash, pinnedThumbprint.Replace(":", "").Replace(" ", ""), StringComparison.OrdinalIgnoreCase);
+            });
+
+            await _ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = host,
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
+            }, ct);
         }
-
-        _ssl = new SslStream(net, false, (_, cert, _, errors) =>
+        catch
         {
-            if (string.IsNullOrWhiteSpace(pinnedThumbprint)) return errors == SslPolicyErrors.None;
-            if (cert is null) return false;
-            var hash = Convert.ToHexString(SHA256.HashData(cert.GetRawCertData()));
-            return string.Equals(hash, pinnedThumbprint.Replace(":", "").Replace(" ", ""), StringComparison.OrdinalIgnoreCase);
-        });
-
-        await _ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
-        {
-            TargetHost = host,
-            EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
-        }, ct);
+            try { await DisposeAsync(); }
+            catch (Exception cleanupError) { System.Diagnostics.Trace.TraceError("TCP cleanup failed: {0}", cleanupError); }
+            throw;
+        }
     }
 
     private Stream? _plain;
@@ -70,9 +98,20 @@ public sealed class TlsTcpTransport : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (_ssl is not null) await _ssl.DisposeAsync();
-        if (_plain is not null) await _plain.DisposeAsync();
-        _tcp?.Dispose();
-        _ssl = null; _plain = null; _tcp = null;
+        var ssl = Interlocked.Exchange(ref _ssl, null);
+        var plain = Interlocked.Exchange(ref _plain, null);
+        var tcp = Interlocked.Exchange(ref _tcp, null);
+        try
+        {
+            if (ssl is not null) await ssl.DisposeAsync();
+        }
+        finally
+        {
+            try
+            {
+                if (plain is not null) await plain.DisposeAsync();
+            }
+            finally { tcp?.Dispose(); }
+        }
     }
 }

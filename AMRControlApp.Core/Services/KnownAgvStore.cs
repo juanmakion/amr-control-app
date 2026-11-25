@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using KionController.Core.Connections;
 
 namespace KionController.Core.Services;
 
@@ -19,8 +20,21 @@ public sealed class KnownAgvStore(string filePath)
 
     public void Add(ConnectionSettings s)
     {
-        var list = Load().Where(x => !(x.Host == s.Host && x.Port == s.Port)).ToList();
+        var list = Load().Where(x => !SameConnection(x, s)).ToList();
         list.Insert(0, s);
         File.WriteAllText(filePath, JsonSerializer.Serialize(list.Take(20), Options));
+    }
+
+    private static bool SameConnection(ConnectionSettings left, ConnectionSettings right)
+    {
+        if (left.Type != right.Type) return false;
+        if (left.Type == ControllerConnectionType.OpcUa)
+        {
+            var leftHasEndpoint = !string.IsNullOrWhiteSpace(left.OpcUaEndpointUrl);
+            var rightHasEndpoint = !string.IsNullOrWhiteSpace(right.OpcUaEndpointUrl);
+            if (leftHasEndpoint || rightHasEndpoint)
+                return leftHasEndpoint && rightHasEndpoint && left.OpcUaEndpointUrl == right.OpcUaEndpointUrl;
+        }
+        return left.Host == right.Host && left.Port == right.Port;
     }
 }

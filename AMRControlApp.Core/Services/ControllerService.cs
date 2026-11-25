@@ -1,5 +1,5 @@
-﻿using KionController.Core.Protocol;
-using KionController.Core.Transport;
+﻿using KionController.Core.Connections;
+using KionController.Core.Protocol;
 
 namespace KionController.Core.Services;
 
@@ -10,12 +10,24 @@ public sealed class ControllerService : IAsyncDisposable
     public const int SendPeriodMs = 100;
     public const int StatusTimeoutMs = 500;
 
-    private TlsTcpTransport _transport = new();
+    private readonly IControllerConnectionFactory _connectionFactory;
+    private readonly TimeProvider _timeProvider;
+    private IControllerConnection? _connection;
     private readonly object _lock = new();
     private readonly SemaphoreSlim _sendGate = new(1, 1);
     private CancellationTokenSource? _cts;
     private CancellationTokenSource? _supervisorCts;
     private Task? _sendLoop, _recvLoop, _supervisor;
+
+    public ControllerService() : this(new ControllerConnectionFactory(), TimeProvider.System) { }
+
+    public ControllerService(IControllerConnectionFactory connectionFactory) : this(connectionFactory, TimeProvider.System) { }
+
+    public ControllerService(IControllerConnectionFactory connectionFactory, TimeProvider timeProvider)
+    {
+        _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+    }
 
     private short _speed, _rotation;
     private bool _enable, _estop, _reset;
@@ -31,6 +43,12 @@ public sealed class ControllerService : IAsyncDisposable
     public AgvTelemetry? LastTelemetry { get; private set; }
     public event Action<AgvIdentity>? IdentityReceived;
     public AgvIdentity? LastIdentity { get; private set; }
+
+    public event Action<ControllerTelemetry>? ControllerTelemetryReceived;
+    public ControllerTelemetry? LastControllerTelemetry { get; private set; }
+    public event Action<ControllerIdentity>? ControllerIdentityReceived;
+    public ControllerIdentity? LastControllerIdentity { get; private set; }
+    public event Action<Exception>? ConnectionError;
 
     public async Task ConnectAsync(ConnectionSettings s)
     {
@@ -51,58 +69,34 @@ public sealed class ControllerService : IAsyncDisposable
         _supervisor = Task.Run(() => SupervisorAsync(s, supCt));
     }
 
-    private async Task OpenSessionAsync(ConnectionSettings s, bool fresh)
+    private async Task OpenSessionAsync(ConnectionSettings s, bool fresh, CancellationToken cancellationToken = default)
     {
-        var transport = new TlsTcpTransport();
-        var cts = new CancellationTokenSource();
+        var connection = _connectionFactory.Create(s);
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(5));
-            await transport.ConnectAsync(s.Host, s.Port, s.UseTls, s.PinnedThumbprint, timeout.Token);
-            if (!string.IsNullOrWhiteSpace(s.Pin)) await AuthenticateAsync(transport, s.Pin, timeout.Token);
+            await connection.ConnectAsync(cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
         }
         catch
         {
-            await transport.DisposeAsync();
+            await connection.DisposeAsync();
             cts.Dispose();
             throw;
         }
 
-        _transport = transport;
+        _connection = connection;
         _cts = cts;
         lock (_lock)
         {
             _speed = 0; _rotation = 0;
             if (fresh) { _estop = false; _reset = false; _enable = true; }
         }
-        Interlocked.Exchange(ref _lastStatusTicks, Environment.TickCount64);
+        Interlocked.Exchange(ref _lastStatusTicks, _timeProvider.GetTimestamp());
         SetState(LinkState.Connected);
         var ct = cts.Token;
-        _sendLoop = Task.Run(() => SendLoopAsync(ct));
-        _recvLoop = Task.Run(() => ReceiveLoopAsync(ct));
-    }
-
-    private static async Task AuthenticateAsync(TlsTcpTransport transport, string pin, CancellationToken ct)
-    {
-        if (!AuthFrames.TryParsePin(pin, out var value))
-            throw new UnauthorizedAccessException("The PIN must be 4 to 12 digits.");
-
-        await transport.SendAsync(AuthFrames.CreateAuth(value), ct);
-        try
-        {
-            while (true)
-            {
-                var f = await transport.ReceiveAsync(ct) ?? throw new IOException("Connection closed during PIN check.");
-                if (f.Type != FrameType.AuthResult) continue;
-                if (f.Flags == AuthFrames.Accepted) return;
-                throw new UnauthorizedAccessException("Incorrect PIN.");
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw new TimeoutException("The AGV did not answer the PIN check.");
-        }
+        _sendLoop = Task.Run(() => SendLoopAsync(connection, ct));
+        _recvLoop = Task.Run(() => ReceiveLoopAsync(connection, ct));
     }
 
     private async Task CloseSessionAsync()
@@ -112,10 +106,15 @@ public sealed class ControllerService : IAsyncDisposable
         if (cts is null) return;
 
         cts.Cancel();
-        if (_sendLoop is not null) await Task.WhenAny(_sendLoop, Task.Delay(500));
-        if (_recvLoop is not null) await Task.WhenAny(_recvLoop, Task.Delay(500));
-        await _transport.DisposeAsync();
-        cts.Dispose();
+        var connection = _connection;
+        _connection = null;
+        try
+        {
+            if (connection is not null) await connection.DisposeAsync();
+            if (_sendLoop is not null) await Task.WhenAny(_sendLoop, Task.Delay(500));
+            if (_recvLoop is not null) await Task.WhenAny(_recvLoop, Task.Delay(500));
+        }
+        finally { cts.Dispose(); }
     }
 
     /// <summary>Re-opens the session with exponential backoff while the link is lost. Speed stays 0 until the operator moves again.</summary>
@@ -127,27 +126,29 @@ public sealed class ControllerService : IAsyncDisposable
         {
             while (!ct.IsCancellationRequested)
             {
-                await Task.Delay(500, ct);
+                await Task.Delay(TimeSpan.FromMilliseconds(500), _timeProvider, ct);
                 if (State != LinkState.Lost) { delay = minDelayMs; continue; }
 
-                await Task.Delay(delay, ct);
+                await Task.Delay(TimeSpan.FromMilliseconds(delay), _timeProvider, ct);
                 if (State != LinkState.Lost) continue;
 
                 try
                 {
                     await CloseSessionAsync();
-                    await OpenSessionAsync(s, fresh: false);
+                    await OpenSessionAsync(s, fresh: false, ct);
                     delay = minDelayMs;
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-                catch (UnauthorizedAccessException)
+                catch (UnauthorizedAccessException ex)
                 {
+                    ReportConnectionError(ex);
                     await CloseSessionAsync();
                     SetState(LinkState.Disconnected);
                     return;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    ReportConnectionError(ex);
                     delay = Math.Min(delay * 2, maxDelayMs);
                 }
             }
@@ -176,86 +177,105 @@ public sealed class ControllerService : IAsyncDisposable
         lock (_lock) { _reset = true; _estop = false; _enable = true; }
     }
 
-    private AgvFrame BuildCommand()
+    private DriveCommand BuildCommand()
     {
         lock (_lock)
         {
-            ushort flags = 0;
-            if (_estop) flags |= (ushort)CommandFlags.EStop;
-            if (_reset) flags |= (ushort)CommandFlags.Reset;
-            if (_enable && !_estop) flags |= (ushort)CommandFlags.Enable;
+            var command = new DriveCommand(_estop ? (short)0 : _speed, _estop ? (short)0 : _rotation,
+                _estop, _reset, _enable && !_estop, ++_seq);
             _reset = false;
-
-            return new AgvFrame(FrameType.Command, ++_seq,
-                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                _estop ? (short)0 : _speed, _estop ? (short)0 : _rotation, flags);
+            return command;
         }
     }
 
-    private async Task SendNowAsync(CancellationToken ct)
+    private Task SendNowAsync(CancellationToken ct) => SendNowAsync(_connection, ct);
+
+    private async Task SendNowAsync(IControllerConnection? connection, CancellationToken ct)
     {
-        if (!_transport.IsConnected) return;
         await _sendGate.WaitAsync(ct);
-        try { await _transport.SendAsync(BuildCommand(), ct); }
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            if (connection?.IsConnected == true) await connection.SendCommandAsync(BuildCommand(), ct);
+        }
         finally { _sendGate.Release(); }
     }
 
-    private async Task SendLoopAsync(CancellationToken ct)
+    private async Task SendLoopAsync(IControllerConnection connection, CancellationToken ct)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(SendPeriodMs));
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(SendPeriodMs), _timeProvider);
         try
         {
             while (await timer.WaitForNextTickAsync(ct))
             {
-                await SendNowAsync(ct);
+                await SendNowAsync(connection, ct);
 
-                if (Environment.TickCount64 - Interlocked.Read(ref _lastStatusTicks) > StatusTimeoutMs)
+                if (_timeProvider.GetElapsedTime(Interlocked.Read(ref _lastStatusTicks)) > TimeSpan.FromMilliseconds(StatusTimeoutMs))
                 {
                     lock (_lock) { _speed = 0; _rotation = 0; }
                     SetState(LinkState.Lost);
                 }
             }
         }
-        catch (OperationCanceledException) { }
-        catch
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
         {
+            if (ct.IsCancellationRequested) return;
+            ReportConnectionError(ex);
             lock (_lock) { _speed = 0; _rotation = 0; }
             SetState(LinkState.Lost);
         }
     }
 
-    private async Task ReceiveLoopAsync(CancellationToken ct)
+    private async Task ReceiveLoopAsync(IControllerConnection connection, CancellationToken ct)
     {
         try
         {
             while (!ct.IsCancellationRequested)
             {
-                var f = await _transport.ReceiveAsync(ct);
-                if (f is null) { SetState(LinkState.Lost); return; }
-                if (f.Value.Type == FrameType.Identity)
+                var update = await connection.ReceiveAsync(ct);
+                if (ct.IsCancellationRequested) return;
+                if (update is null)
                 {
-                    var id = AgvIdentity.FromFrame(f.Value);
-                    LastIdentity = id;
-                    IdentityReceived?.Invoke(id);
+                    lock (_lock) { _speed = 0; _rotation = 0; }
+                    SetState(LinkState.Lost);
+                    return;
+                }
+                if (update is ControllerIdentity identity)
+                {
+                    LastControllerIdentity = identity;
+                    ControllerIdentityReceived?.Invoke(identity);
+                    // TODO: Remove protocol compatibility events when existing consumers migrate.
+                    LastIdentity = new AgvIdentity(identity.Plate);
+                    IdentityReceived?.Invoke(LastIdentity.Value);
                     continue;
                 }
-                if (f.Value.Type == FrameType.Telemetry)
+                if (update is not ControllerTelemetry telemetry) continue;
+                if (telemetry.Status is { } status)
                 {
-                    var t = AgvTelemetry.FromFrame(f.Value);
-                    LastTelemetry = t;
-                    TelemetryReceived?.Invoke(t);
-                    continue;
+                    Interlocked.Exchange(ref _lastStatusTicks, _timeProvider.GetTimestamp());
+                    LastStatus = new AgvFrame(FrameType.Status, status.Sequence, status.TimestampMs,
+                        status.ActualSpeed, status.ActualRotation, (ushort)status.Flags);
+                    if (State == LinkState.Lost) SetState(LinkState.Connected);
+                    StatusReceived?.Invoke(LastStatus.Value);
                 }
-                if (f.Value.Type != FrameType.Status) continue;
-
-                Interlocked.Exchange(ref _lastStatusTicks, Environment.TickCount64);
-                LastStatus = f.Value;
-                if (State == LinkState.Lost) SetState(LinkState.Connected);
-                StatusReceived?.Invoke(f.Value);
+                if (telemetry.BatteryPercent is { } battery && telemetry.Errors is { } errors)
+                {
+                    LastControllerTelemetry = telemetry;
+                    LastTelemetry = new AgvTelemetry(battery, (AgvErrors)errors);
+                    TelemetryReceived?.Invoke(LastTelemetry.Value);
+                }
+                ControllerTelemetryReceived?.Invoke(telemetry);
             }
         }
-        catch (OperationCanceledException) { }
-        catch { SetState(LinkState.Lost); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (ct.IsCancellationRequested) return;
+            ReportConnectionError(ex);
+            lock (_lock) { _speed = 0; _rotation = 0; }
+            SetState(LinkState.Lost);
+        }
     }
 
     public async Task DisconnectAsync()
@@ -265,7 +285,7 @@ public sealed class ControllerService : IAsyncDisposable
         if (supCts is not null)
         {
             supCts.Cancel();
-            if (_supervisor is not null) await Task.WhenAny(_supervisor, Task.Delay(1000));
+            if (_supervisor is not null) await _supervisor;
             supCts.Dispose();
         }
 
@@ -278,6 +298,12 @@ public sealed class ControllerService : IAsyncDisposable
         if (State == s) return;
         State = s;
         StateChanged?.Invoke(s);
+    }
+
+    private void ReportConnectionError(Exception exception)
+    {
+        System.Diagnostics.Trace.TraceError("Controller connection error: {0}", exception);
+        ConnectionError?.Invoke(exception);
     }
 
     public async ValueTask DisposeAsync() => await DisconnectAsync();

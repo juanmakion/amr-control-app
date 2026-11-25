@@ -1,6 +1,6 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using KionController.Core.Protocol;
+using KionController.Core.Connections;
 using KionController.Core.Services;
 
 namespace KionController.App.ViewModels;
@@ -52,22 +52,32 @@ public partial class ControllerViewModel : ObservableObject
         _service = service;
         LinkState = service.State;
         _service.StateChanged += OnStateChanged;
-        _service.StatusReceived += OnStatus;
-        _service.TelemetryReceived += OnTelemetry;
-        _service.IdentityReceived += OnIdentity;
-        if (service.LastIdentity is { } id) Plate = id.Plate;
-        if (service.LastTelemetry is { } t) ApplyTelemetry(t);
+        _service.ControllerTelemetryReceived += OnTelemetry;
+        _service.ControllerIdentityReceived += OnIdentity;
+        if (service.LastControllerIdentity is { } id) Plate = id.Plate;
+        if (service.LastControllerTelemetry is { } t) ApplyTelemetry(t);
     }
 
-    private void OnIdentity(AgvIdentity id) => MainThread.BeginInvokeOnMainThread(() => Plate = id.Plate);
+    private void OnIdentity(ControllerIdentity id) => MainThread.BeginInvokeOnMainThread(() => Plate = id.Plate);
 
-    private void OnTelemetry(AgvTelemetry t) => MainThread.BeginInvokeOnMainThread(() => ApplyTelemetry(t));
+    private void OnTelemetry(ControllerTelemetry t) => MainThread.BeginInvokeOnMainThread(() => ApplyTelemetry(t));
 
-    private void ApplyTelemetry(AgvTelemetry t)
+    private void ApplyTelemetry(ControllerTelemetry t)
     {
-        HasTelemetry = true;
-        BatteryPercent = t.BatteryPercent;
-        ErrorsText = string.Join(", ", t.ActiveErrorTexts());
+        if (t.BatteryPercent is { } battery && t.Errors is not null)
+        {
+            HasTelemetry = true;
+            BatteryPercent = battery;
+            ErrorsText = string.Join(", ", t.ActiveErrorTexts());
+        }
+        if (t.Status is { } status)
+        {
+            EStopActive = status.Flags.HasFlag(ControllerStatusFlags.EStopActive);
+            Fault = status.Flags.HasFlag(ControllerStatusFlags.Fault);
+            Ready = status.Flags.HasFlag(ControllerStatusFlags.Ready);
+            ActualSpeed = status.ActualSpeed;
+            ActualRotation = status.ActualRotation;
+        }
     }
 
     private void OnStateChanged(LinkState s) =>
@@ -75,17 +85,6 @@ public partial class ControllerViewModel : ObservableObject
         {
             LinkState = s;
             if (s != LinkState.Connected) ResetJoystick();
-        });
-
-    private void OnStatus(AgvFrame f) =>
-        MainThread.BeginInvokeOnMainThread(() =>
-        {
-            var flags = (StatusFlags)f.Flags;
-            EStopActive = flags.HasFlag(StatusFlags.EStopActive);
-            Fault = flags.HasFlag(StatusFlags.Fault);
-            Ready = flags.HasFlag(StatusFlags.Ready);
-            ActualSpeed = f.A;
-            ActualRotation = f.B;
         });
 
     partial void OnSpeedLimitChanged(double value)
@@ -128,9 +127,8 @@ public partial class ControllerViewModel : ObservableObject
     public void OnPageLeaving()
     {
         _service.StateChanged -= OnStateChanged;
-        _service.StatusReceived -= OnStatus;
-        _service.TelemetryReceived -= OnTelemetry;
-        _service.IdentityReceived -= OnIdentity;
+        _service.ControllerTelemetryReceived -= OnTelemetry;
+        _service.ControllerIdentityReceived -= OnIdentity;
         _ = _service.DisconnectAsync();
     }
 }
