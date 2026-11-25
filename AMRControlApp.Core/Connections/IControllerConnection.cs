@@ -14,7 +14,9 @@ public interface IControllerConnection : IAsyncDisposable
     /// <summary>
     /// Delivers sequential telemetry or identity updates, equivalent to update events in
     /// a caller-owned receive loop. Null signals connection loss/EOF; exceptions propagate.
-    /// Only one receiver may be active. Status updates, not battery updates, are heartbeats.
+    /// Only one receiver may be active. TCP status updates, not battery updates, are heartbeats.
+    /// Self-recovering connections keep the receiver waiting through Reconnecting and expose
+    /// session health via StateChanged; stable telemetry is not a heartbeat timeout.
     /// </summary>
     Task<ControllerUpdate?> ReceiveAsync(CancellationToken cancellationToken = default);
 }

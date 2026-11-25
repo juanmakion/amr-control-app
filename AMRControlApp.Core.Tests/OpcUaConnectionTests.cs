@@ -246,16 +246,19 @@ public class OpcUaConnectionTests
     }
 
     [Fact]
-    public async Task Bad_keepalive_marks_lost_and_wakes_receive()
+    public async Task Bad_keepalive_marks_reconnecting_and_keeps_receiver_alive()
     {
         var fake = new FakeSession();
-        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake),
+            (_, token) => Task.Delay(Timeout.InfiniteTimeSpan, token));
         await connection.ConnectAsync();
         await connection.ReceiveAsync();
         var receive = connection.ReceiveAsync();
         fake.Lose();
-        await Assert.ThrowsAsync<IOException>(() => receive);
-        Assert.Equal(ControllerConnectionState.Lost, connection.State);
+        Assert.False(receive.IsCompleted);
+        Assert.Equal(ControllerConnectionState.Reconnecting, connection.State);
+        await connection.DisconnectAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => receive);
     }
 
     [Fact]
@@ -267,10 +270,10 @@ public class OpcUaConnectionTests
         await fake.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
         fake.Lose();
         await Assert.ThrowsAsync<IOException>(() => connect);
-        Assert.Equal(ControllerConnectionState.Lost, connection.State);
+        Assert.Equal(ControllerConnectionState.Faulted, connection.State);
         Assert.Equal(new[] { "subscription", "session" }, fake.DisposalOrder);
         fake.Lose();
-        Assert.Equal(ControllerConnectionState.Lost, connection.State);
+        Assert.Equal(ControllerConnectionState.Faulted, connection.State);
     }
 
     [Fact]
@@ -299,7 +302,7 @@ public class OpcUaConnectionTests
         fake.OnSubscribe = fake.Lose;
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
         await Assert.ThrowsAsync<IOException>(() => connection.ConnectAsync());
-        Assert.Equal(ControllerConnectionState.Lost, connection.State);
+        Assert.Equal(ControllerConnectionState.Faulted, connection.State);
         Assert.Equal(new[] { "subscription", "session" }, fake.DisposalOrder);
     }
 
@@ -321,7 +324,7 @@ public class OpcUaConnectionTests
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
         await Assert.ThrowsAsync<IOException>(() => connection.ConnectAsync());
         Assert.Null(fake.SubscribedNodes);
-        Assert.Equal(ControllerConnectionState.Lost, connection.State);
+        Assert.Equal(ControllerConnectionState.Faulted, connection.State);
         Assert.Equal(1, fake.Disposed);
     }
 
@@ -427,7 +430,7 @@ public class OpcUaConnectionTests
         public List<string> DisposalOrder { get; } = [];
         public void Change(OpcUaField field, DataValue value) => Changed?.Invoke(field, value);
         public void Lose() => (Lost ?? OldLost)?.Invoke();
-        public Task<IOpcUaSubscription> SubscribeAsync(OpcUaNodeSet nodes, ConnectionSettings settings, Action<OpcUaField, DataValue> changed, CancellationToken token)
+        public Task<IOpcUaSubscription> SubscribeAsync(OpcUaNodeSet nodes, ConnectionSettings settings, Action<OpcUaField, DataValue> changed, Action lost, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             SubscribedNodes = nodes; SubscriptionSettings = settings; Changed = changed; OldLost = Lost;

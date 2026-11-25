@@ -91,7 +91,9 @@ public partial class ConnectionViewModel : ObservableObject
                     OpcUaConnectionTimeout = SelectedKnown?.Type == ControllerConnectionType.OpcUa
                         ? SelectedKnown.OpcUaConnectionTimeout : TimeSpan.FromSeconds(5),
                     OpcUaReconnectDelay = SelectedKnown?.Type == ControllerConnectionType.OpcUa
-                        ? SelectedKnown.OpcUaReconnectDelay : TimeSpan.FromSeconds(1)
+                        ? SelectedKnown.OpcUaReconnectDelay : TimeSpan.FromSeconds(1),
+                    OpcUaMaxReconnectDelay = SelectedKnown?.Type == ControllerConnectionType.OpcUa
+                        ? SelectedKnown.OpcUaMaxReconnectDelay : TimeSpan.FromSeconds(8)
                 };
             await _service.ConnectAsync(settings);
             if (IsTcp)

@@ -12,7 +12,7 @@ internal interface IOpcUaSession : IAsyncDisposable
     event Action? Lost;
     Task<IReadOnlyList<ReferenceDescription>> BrowseAsync(NodeId node, CancellationToken token);
     Task<IReadOnlyList<DataValue>> ReadAsync(OpcUaNodeSet nodes, CancellationToken token);
-    Task<IOpcUaSubscription> SubscribeAsync(OpcUaNodeSet nodes, ConnectionSettings settings, Action<OpcUaField, DataValue> changed, CancellationToken token);
+    Task<IOpcUaSubscription> SubscribeAsync(OpcUaNodeSet nodes, ConnectionSettings settings, Action<OpcUaField, DataValue> changed, Action lost, CancellationToken token);
 }
 
 internal sealed record OpcUaNodeSet(NodeId Connected, NodeId ActualLinearVelocity, NodeId LifterActualHeight);
@@ -201,14 +201,15 @@ internal sealed class SdkOpcUaSession : IOpcUaSession
     }
 
     public Task<IOpcUaSubscription> SubscribeAsync(OpcUaNodeSet nodes, ConnectionSettings settings,
-        Action<OpcUaField, DataValue> changed, CancellationToken token) =>
-        SdkOpcUaSubscription.CreateAsync(_session, nodes, settings, changed, token);
+        Action<OpcUaField, DataValue> changed, Action lost, CancellationToken token) =>
+        SdkOpcUaSubscription.CreateAsync(_session, nodes, settings, changed, lost, token);
 
     public async ValueTask DisposeAsync()
     {
         lock (_healthSync) { _closed = true; _lost = null; }
         _session.KeepAlive -= OnKeepAlive;
-        try { await _session.CloseAsync(1000, true, CancellationToken.None); }
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        try { await _session.CloseAsync(1000, true, timeout.Token); }
         finally
         {
             try { _session.Dispose(); }

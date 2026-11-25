@@ -81,16 +81,21 @@ public class ConnectionSettingsTests
         Assert.Equal(TimeSpan.FromMilliseconds(50), defaults.OpcUaSamplingInterval);
         Assert.Equal(1u, defaults.OpcUaQueueSize);
         Assert.True(defaults.OpcUaDiscardOldest);
+        Assert.Equal(TimeSpan.FromSeconds(1), defaults.OpcUaReconnectDelay);
+        Assert.Equal(TimeSpan.FromSeconds(8), defaults.OpcUaMaxReconnectDelay);
         var legacy = JsonSerializer.Deserialize<ConnectionSettings>("{\"Host\":\"host\",\"Type\":1,\"OpcUaPublishingInterval\":\"00:00:00.5000000\"}");
         Assert.NotNull(legacy);
         Assert.Equal(TimeSpan.FromMilliseconds(500), legacy.OpcUaPublishingInterval);
         Assert.Equal(TimeSpan.FromMilliseconds(50), legacy.OpcUaSamplingInterval);
+        Assert.Equal(TimeSpan.FromSeconds(8), legacy.OpcUaMaxReconnectDelay);
         var saved = defaults with
         {
             OpcUaPublishingInterval = TimeSpan.FromMilliseconds(200),
             OpcUaSamplingInterval = TimeSpan.FromMilliseconds(75),
             OpcUaQueueSize = 3,
-            OpcUaDiscardOldest = false
+            OpcUaDiscardOldest = false,
+            OpcUaReconnectDelay = TimeSpan.FromMilliseconds(250),
+            OpcUaMaxReconnectDelay = TimeSpan.FromSeconds(4)
         };
         Assert.Equal(saved, JsonSerializer.Deserialize<ConnectionSettings>(JsonSerializer.Serialize(saved)));
     }

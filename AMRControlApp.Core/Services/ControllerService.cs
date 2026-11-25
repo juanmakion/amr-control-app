@@ -3,7 +3,7 @@ using KionController.Core.Protocol;
 
 namespace KionController.Core.Services;
 
-public enum LinkState { Disconnected, Connecting, Connected, Lost }
+public enum LinkState { Disconnected, Connecting, Connected, Lost, Reconnecting, Faulted }
 
 public sealed class ControllerService : IAsyncDisposable
 {
@@ -18,6 +18,7 @@ public sealed class ControllerService : IAsyncDisposable
     private CancellationTokenSource? _cts;
     private CancellationTokenSource? _supervisorCts;
     private Task? _sendLoop, _recvLoop, _supervisor;
+    private Action<ControllerConnectionState>? _opcUaStateHandler;
 
     public ControllerService() : this(new ControllerConnectionFactory(), TimeProvider.System) { }
 
@@ -68,7 +69,7 @@ public sealed class ControllerService : IAsyncDisposable
         }
         catch
         {
-            SetState(LinkState.Disconnected);
+            SetState(s.Type == ControllerConnectionType.OpcUa ? LinkState.Faulted : LinkState.Disconnected);
             throw;
         }
 
@@ -104,11 +105,37 @@ public sealed class ControllerService : IAsyncDisposable
             if (fresh) { _estop = false; _reset = false; _enable = true; }
         }
         Interlocked.Exchange(ref _lastStatusTicks, _timeProvider.GetTimestamp());
-        SetState(LinkState.Connected);
         var ct = cts.Token;
+        if (s.Type == ControllerConnectionType.OpcUa)
+        {
+            var stateChanged = false;
+            _opcUaStateHandler = state =>
+            {
+                lock (_lock)
+                {
+                    if (!ReferenceEquals(_connection, connection) || ct.IsCancellationRequested) return;
+                    stateChanged = true;
+                    SetState(MapOpcUaState(state));
+                }
+            };
+            connection.StateChanged += _opcUaStateHandler;
+            var initialState = connection.State;
+            lock (_lock) { if (!stateChanged) SetState(MapOpcUaState(initialState)); }
+        }
+        else SetState(LinkState.Connected);
         _sendLoop = connection.SupportsDriveCommands ? Task.Run(() => SendLoopAsync(connection, ct)) : null;
         _recvLoop = Task.Run(() => ReceiveLoopAsync(connection, ct));
     }
+
+    private static LinkState MapOpcUaState(ControllerConnectionState state) => state switch
+    {
+        ControllerConnectionState.Connecting => LinkState.Connecting,
+        ControllerConnectionState.Connected => LinkState.Connected,
+        ControllerConnectionState.Reconnecting => LinkState.Reconnecting,
+        ControllerConnectionState.Faulted => LinkState.Faulted,
+        ControllerConnectionState.Lost => LinkState.Lost,
+        _ => LinkState.Disconnected
+    };
 
     private async Task CloseSessionAsync()
     {
@@ -118,7 +145,9 @@ public sealed class ControllerService : IAsyncDisposable
 
         cts.Cancel();
         var connection = _connection;
-        _connection = null;
+        lock (_lock) _connection = null;
+        if (connection is not null && _opcUaStateHandler is not null) connection.StateChanged -= _opcUaStateHandler;
+        _opcUaStateHandler = null;
         try
         {
             if (connection is not null) await connection.DisposeAsync();
@@ -292,7 +321,8 @@ public sealed class ControllerService : IAsyncDisposable
             if (ct.IsCancellationRequested) return;
             ReportConnectionError(ex);
             lock (_lock) { _speed = 0; _rotation = 0; }
-            SetState(LinkState.Lost);
+            SetState(ConnectionType == ControllerConnectionType.OpcUa && connection.State == ControllerConnectionState.Faulted
+                ? LinkState.Faulted : LinkState.Lost);
         }
     }
 

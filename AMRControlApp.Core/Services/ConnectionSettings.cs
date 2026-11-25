@@ -26,8 +26,9 @@ public sealed record ConnectionSettings(
     public uint OpcUaQueueSize { get; init; } = 1;
     public bool OpcUaDiscardOldest { get; init; } = true;
 
-    /// <summary>Delay before an OPC UA reconnect attempt; defaults to one second.</summary>
+    /// <summary>Base delay for fresh-session OPC UA recovery; resets after success.</summary>
     public TimeSpan OpcUaReconnectDelay { get; init; } = TimeSpan.FromSeconds(1);
+    public TimeSpan OpcUaMaxReconnectDelay { get; init; } = TimeSpan.FromSeconds(8);
 
     /// <summary>OPC UA connection timeout; defaults to five seconds.</summary>
     public TimeSpan OpcUaConnectionTimeout { get; init; } = TimeSpan.FromSeconds(5);

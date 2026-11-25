@@ -10,7 +10,7 @@ public partial class ControllerViewModel : ObservableObject
     private readonly ControllerService _service;
     private double _x, _y;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(LinkText))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(LinkText), nameof(LinearVelocityText), nameof(LifterHeightText), nameof(PlcConnectedText))]
     private LinkState _linkState;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl))]
@@ -31,9 +31,10 @@ public partial class ControllerViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(LifterHeightText))] private float? _lifterActualHeightMm;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(PlcConnectedText))] private bool? _plcConnected;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasConnectionError))] private string? _connectionErrorText;
-    public string LinearVelocityText => ActualLinearVelocity is { } value ? $"{value:0.###}" : "--";
-    public string LifterHeightText => LifterActualHeightMm is { } value ? $"{value:0.###} mm" : "--";
-    public string PlcConnectedText => PlcConnected is { } value ? (value ? "Yes" : "No") : "--";
+    private string StaleSuffix => IsOpcUa && LinkState != LinkState.Connected ? " (stale)" : string.Empty;
+    public string LinearVelocityText => ActualLinearVelocity is { } value ? $"{value:0.###}{StaleSuffix}" : "--";
+    public string LifterHeightText => LifterActualHeightMm is { } value ? $"{value:0.###} mm{StaleSuffix}" : "--";
+    public string PlcConnectedText => PlcConnected is { } value ? (value ? "Yes" : "No") + StaleSuffix : "--";
     public bool HasConnectionError => !string.IsNullOrEmpty(ConnectionErrorText);
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(BatteryProgress), nameof(BatteryText), nameof(BatteryLow))]
@@ -54,7 +55,10 @@ public partial class ControllerViewModel : ObservableObject
     {
         LinkState.Connected => "Connected",
         LinkState.Connecting => "Connecting...",
+        LinkState.Reconnecting => "OPC UA reconnecting... (stale data)",
+        LinkState.Faulted => "Faulted",
         LinkState.Lost => IsOpcUa ? "Link lost (read-only)" : "Link lost - AGV stopped",
+        LinkState.Disconnected when IsOpcUa => "Disconnected",
         _ => "No connection"
     };
 
@@ -101,6 +105,7 @@ public partial class ControllerViewModel : ObservableObject
         MainThread.BeginInvokeOnMainThread(() =>
         {
             LinkState = s;
+            if (IsOpcUa && s == LinkState.Connected) ConnectionErrorText = null;
             if (s != LinkState.Connected) ResetJoystick();
         });
 
