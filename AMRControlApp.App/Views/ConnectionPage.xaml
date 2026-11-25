@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    x:Class="KionController.App.Views.ConnectionPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:vm="clr-namespace:KionController.App.ViewModels"
+    x:DataType="vm:ConnectionViewModel"
+    Title="Connection">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="20" Spacing="14" MaximumWidthRequest="520">
+
+            <Label Text="Connect to previous AGVs" FontAttributes="Bold" />
+            <Picker
+                ItemsSource="{Binding KnownAgvs}"
+                SelectedItem="{Binding SelectedKnown}"
+                Title="Select" />
+
+            <Label Text="or connect via IP address" />
+            <Entry
+                Text="{Binding Host}"
+                Keyboard="Url"
+                BackgroundColor="{AppThemeBinding Light=#CFF3EE, Dark=#1F3A3A}"
+                Placeholder="192.168.0.231" />
+
+            <Label Text="AGV PIN" />
+            <Entry
+                Text="{Binding Pin}"
+                IsPassword="True"
+                Keyboard="Numeric"
+                MaxLength="12"
+                Placeholder="PIN set in the AGV" />
+
+            <HorizontalStackLayout Spacing="10">
+                <Switch IsToggled="{Binding ShowAdvanced}" />
+                <Label Text="Advanced settings" VerticalOptions="Center" />
+            </HorizontalStackLayout>
+
+            <VerticalStackLayout Spacing="10" IsVisible="{Binding ShowAdvanced}">
+                <Label Text="Port" />
+                <Entry Text="{Binding Port}" Keyboard="Numeric" />
+                <HorizontalStackLayout Spacing="10">
+                    <Switch IsToggled="{Binding UseTls}" />
+                    <Label Text="Secure connection (TLS)" VerticalOptions="Center" />
+                </HorizontalStackLayout>
+                <Label Text="Certificate SHA-256 thumbprint (optional)" />
+                <Entry Text="{Binding PinnedThumbprint}" Placeholder="AA:BB:CC..." />
+            </VerticalStackLayout>
+
+            <Label Text="{Binding Error}" TextColor="Red" IsVisible="{Binding HasError}" />
+
+            <Button
+                Text="CONNECT"
+                Command="{Binding ConnectCommand}"
+                IsEnabled="{Binding IsNotBusy}"
+                BackgroundColor="#0B0B2B"
+                TextColor="White" />
+
+            <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

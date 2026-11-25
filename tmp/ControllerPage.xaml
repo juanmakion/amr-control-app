@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    x:Class="KionController.App.Views.ControllerPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:vm="clr-namespace:KionController.App.ViewModels"
+    xmlns:controls="clr-namespace:KionController.App.Controls"
+    x:DataType="vm:ControllerViewModel"
+    Title="Controller"
+    BackgroundColor="White">
+
+    <Grid RowDefinitions="Auto,*,Auto" Padding="16" RowSpacing="12">
+
+        <HorizontalStackLayout Grid.Row="0" Spacing="16">
+            <Label Text="{Binding LinkText}" FontAttributes="Bold" />
+            <Label Text="E-STOP ACTIVE" TextColor="Red" FontAttributes="Bold" IsVisible="{Binding EStopActive}" />
+            <Label Text="FAULT" TextColor="OrangeRed" FontAttributes="Bold" IsVisible="{Binding Fault}" />
+            <Label Text="{Binding ActualSpeed, StringFormat='v={0}'}" />
+            <Label Text="{Binding ActualRotation, StringFormat='r={0}'}" />
+        </HorizontalStackLayout>
+
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="20">
+            <controls:JoystickView
+                x:Name="Joystick"
+                Grid.Column="0"
+                IsActive="{Binding CanControl}"
+                HorizontalOptions="Center"
+                VerticalOptions="Center"
+                MaximumWidthRequest="420"
+                MaximumHeightRequest="420"
+                Moved="OnJoystickMoved" />
+
+            <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="6" WidthRequest="90">
+                <Label Text="Speed limit" HorizontalTextAlignment="Center" />
+                <Label Text="{Binding SpeedLimit, StringFormat='{0:0}%'}" HorizontalTextAlignment="Center" FontAttributes="Bold" />
+                <Slider
+                    Minimum="5" Maximum="100"
+                    Value="{Binding SpeedLimit}"
+                    Rotation="-90"
+                    WidthRequest="200" HeightRequest="40"
+                    HorizontalOptions="Center"
+                    Margin="0,80" />
+            </VerticalStackLayout>
+        </Grid>
+
+        <Grid Grid.Row="2" ColumnDefinitions="2*,*,*" ColumnSpacing="10">
+            <Button Grid.Column="0" Text="E-STOP" Command="{Binding EStopCommand}"
+                    BackgroundColor="#D0021B" TextColor="White" FontAttributes="Bold" FontSize="22" HeightRequest="72" />
+            <Button Grid.Column="1" Text="RESET" Command="{Binding ResetCommand}" HeightRequest="72" />
+            <Button Grid.Column="2" Text="DISCONNECT" Command="{Binding DisconnectCommand}" HeightRequest="72" />
+        </Grid>
+    </Grid>
+</ContentPage>

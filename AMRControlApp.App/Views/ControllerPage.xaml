@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    x:Class="KionController.App.Views.ControllerPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:vm="clr-namespace:KionController.App.ViewModels"
+    xmlns:controls="clr-namespace:KionController.App.Controls"
+    x:DataType="vm:ControllerViewModel"
+    Title="Controller">
+
+    <Grid RowDefinitions="Auto,Auto,*,Auto" Padding="16" RowSpacing="12">
+
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <HorizontalStackLayout Grid.Column="0" Spacing="12" VerticalOptions="Center">
+                <Label Text="{Binding LinkText}" FontAttributes="Bold" />
+                <Label Text="E-STOP ACTIVE" TextColor="Red" FontAttributes="Bold" IsVisible="{Binding EStopActive}" />
+                <Label Text="FAULT" TextColor="OrangeRed" FontAttributes="Bold" IsVisible="{Binding Fault}" />
+                <Label Text="{Binding ActualSpeed, StringFormat='v={0}'}" />
+                <Label Text="{Binding ActualRotation, StringFormat='r={0}'}" />
+            </HorizontalStackLayout>
+            <Picker Grid.Column="1" Title="Speed limit (%)" WidthRequest="150"
+                    ItemsSource="{Binding SpeedLimitOptions}" SelectedItem="{Binding SpeedLimit}" />
+        </Grid>
+
+        <VerticalStackLayout Grid.Row="1" Spacing="6">
+            <Label Text="{Binding PlateText, StringFormat='AGV plate: {0}'}" FontAttributes="Bold" />
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                <Label Grid.Column="0" Text="Battery" VerticalOptions="Center" />
+                <ProgressBar Grid.Column="1" Progress="{Binding BatteryProgress}" VerticalOptions="Center" ProgressColor="#2E9E5B">
+                    <ProgressBar.Triggers>
+                        <DataTrigger TargetType="ProgressBar" Binding="{Binding BatteryLow}" Value="True">
+                            <Setter Property="ProgressColor" Value="#D0021B" />
+                        </DataTrigger>
+                    </ProgressBar.Triggers>
+                </ProgressBar>
+                <Label Grid.Column="2" Text="{Binding BatteryText}" FontAttributes="Bold" VerticalOptions="Center" />
+            </Grid>
+            <Label Text="{Binding SpeedText, StringFormat='Real speed: {0}'}" />
+            <Label Text="{Binding ErrorsText, StringFormat='Errors: {0}'}" TextColor="OrangeRed" FontAttributes="Bold" IsVisible="{Binding HasErrors}" />
+        </VerticalStackLayout>
+
+        <controls:JoystickView x:Name="Joystick" Grid.Row="2" IsActive="{Binding CanControl}" HorizontalOptions="Fill" VerticalOptions="Fill" MinimumHeightRequest="200" Moved="OnJoystickMoved" />
+
+        <Grid Grid.Row="3" ColumnDefinitions="2*,*,*" ColumnSpacing="10">
+            <Button Grid.Column="0" Text="E-STOP" Command="{Binding EStopCommand}" BackgroundColor="#1E9E4A" TextColor="White" FontAttributes="Bold" FontSize="22" HeightRequest="72" />
+            <Button Grid.Column="1" Text="RESET" Command="{Binding ResetCommand}" HeightRequest="72" />
+            <Button Grid.Column="2" Text="DISCONNECT" Command="{Binding DisconnectCommand}" HeightRequest="72" />
+        </Grid>
+    </Grid>
+</ContentPage>

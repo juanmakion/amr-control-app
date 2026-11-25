@@ -1,0 +1,297 @@
+// AMRControlApp - PLC side (S7-1200 G2, TIA Portal V21) - Protocol v1, 24-byte big-endian frames.
+// Import as external source (SCL). Not compiled against TIA: adjust TCON_IP_v4 / InterfaceId / instance declarations to your project.
+// DB "DB_AgvRemote" (standard access, non-optimized): RxBuf : Array[0..23] of Byte; TxBuf : Array[0..23] of Byte;
+//
+// Frame: 0 Magic 0x4B43 | 2 Version=1 | 3 Type | 4 Seq UDInt | 8 Timestamp LInt | 16 A Int | 18 B Int | 20 Flags Word | 22 CRC16 Modbus (bytes 0..21)
+//
+// Frame types
+//   1 Command    app -> PLC  A = speed, B = rotation. Flags: bit0 EStop, bit1 Reset, bit2 Enable. Ignored until the PIN is accepted.
+//   2 Status     PLC -> app  A = actual speed, B = actual rotation. Flags: bit0 EStopActive, bit1 Ready, bit2 Fault, bit3 Enabled. Every 100 ms.
+//   3 Telemetry  PLC -> app  A = battery in 0.1 % units (0..1000), Flags = error mask (below). Every 500 ms, only after PIN accepted.
+//   4 Auth       app -> PLC  PIN as number in bytes 8..15 (Timestamp field, big-endian LInt).
+//   5 AuthResult PLC -> app  Flags = 1 accepted, 0 rejected. After a rejection the PLC closes the connection.
+//   6 Identity   PLC -> app  AGV plate, up to 18 ASCII chars in bytes 4..21 (padded with 0). Sent after PIN accepted and every 2 s.
+//
+// Error mask (Telemetry Flags): bit0 safety circuit open, bit1 AGV fault, bit2 low battery, bit3 comm watchdog,
+//                               bit4 motor overtemperature, bit5 obstacle detected.
+//   bit0, bit1 and bit3 are derived inside this FB; bits 2, 4 and 5 come from the ExtErrors input.
+//
+// PIN: AgvPin is the PIN configured in the AGV (e.g. from a retained DB). AgvPin <= 0 means "no PIN configured": every Auth is rejected.
+// User arbitration: passive TCON accepts a single client; any other connection attempt is refused while one is active.
+// NOTE: TLS support on the open user communication must be verified for the CPU/firmware in use.
+
+FUNCTION_BLOCK "FB_AgvRemote"
+VAR_INPUT
+	Enable         : Bool;
+	PlcEStopOK     : Bool;
+	ActSpeed       : Int;
+	ActRotation    : Int;
+	AgvReady       : Bool;
+	AgvFault       : Bool;
+	AgvPin         : LInt;
+	Plate          : String[18];
+	BatteryPercent : Real;
+	ExtErrors      : Word;
+END_VAR
+VAR_OUTPUT
+	CmdSpeed      : Int;
+	CmdRotation   : Int;
+	CmdEnable     : Bool;
+	Connected     : Bool;
+	LinkTimeout   : Bool;
+	Authenticated : Bool;
+END_VAR
+VAR
+	ConnParam     : TCON_IP_v4;
+	statTcon      : TCON;
+	statDiscon    : TDISCON;
+	statRcv       : TRCV;
+	statSnd       : TSEND;
+	connDone      : Bool;
+	connBusy      : Bool;
+	connError     : Bool;
+	connStatus    : Word;
+	discDone      : Bool;
+	discBusy      : Bool;
+	discError     : Bool;
+	discStatus    : Word;
+	dropReq       : Bool;
+	denyPending   : Bool;
+	rcvNdr        : Bool;
+	rcvBusy       : Bool;
+	rcvError      : Bool;
+	rcvStatus     : Word;
+	rcvLen        : UInt;
+	sndReq        : Bool;
+	sndBusy       : Bool;
+	sndDone       : Bool;
+	sndError      : Bool;
+	sndStatus     : Word;
+	wdTimer       : TON_TIME;
+	sndTimer      : TON_TIME;
+	seq           : UDInt;
+	lastSeq       : UDInt;
+	flags         : Word;
+	errs          : Word;
+	crcCalc       : Word;
+	crcRx         : Word;
+	estopLatched  : Bool;
+	authed        : Bool;
+	authOk        : Bool;
+	pinRx         : LWord;
+	pendAuth      : Bool;
+	pendTelemetry : Bool;
+	pendIdentity  : Bool;
+	statusDue     : Bool;
+	tick          : UInt;
+	frameType     : Byte;
+	rxType        : Byte;
+	batt10        : Int;
+	plateLen      : Int;
+	i             : Int;
+	j             : Int;
+END_VAR
+
+BEGIN
+#ConnParam.InterfaceId := 64;
+#ConnParam.ID := 1;
+#ConnParam.ConnectionType := 11;
+#ConnParam.ActiveEstablished := FALSE;
+#ConnParam.LocalPort := 4840;
+
+#statTcon(REQ := #Enable AND NOT #dropReq, ID := 1, CONNECT := #ConnParam,
+		  DONE => #connDone, BUSY => #connBusy, ERROR => #connError, STATUS => #connStatus);
+#Connected := #connDone AND NOT #connError AND NOT #dropReq;
+
+// Close the connection after a rejected PIN, then TCON is re-armed (REQ falls and rises again).
+#statDiscon(REQ := #dropReq, ID := 1, DONE => #discDone, BUSY => #discBusy, ERROR => #discError, STATUS => #discStatus);
+IF #dropReq AND (#discDone OR #discError) THEN
+	#dropReq := FALSE;
+END_IF;
+
+IF NOT #Connected THEN
+	#authed := FALSE;
+	#pendAuth := FALSE;
+	#pendTelemetry := FALSE;
+	#pendIdentity := FALSE;
+	#statusDue := FALSE;
+	#denyPending := FALSE;
+	#lastSeq := 0;
+END_IF;
+
+#statRcv(EN_R := #Connected, ID := 1, LEN := 24, DATA := "DB_AgvRemote".RxBuf,
+		 NDR => #rcvNdr, BUSY => #rcvBusy, ERROR => #rcvError, STATUS => #rcvStatus, RCVD_LEN => #rcvLen);
+
+IF #rcvNdr THEN
+	IF "DB_AgvRemote".RxBuf[0] = 16#4B AND "DB_AgvRemote".RxBuf[1] = 16#43
+	   AND "DB_AgvRemote".RxBuf[2] = 1 THEN
+
+		#crcCalc := 16#FFFF;
+		FOR #i := 0 TO 21 DO
+			#crcCalc := #crcCalc XOR BYTE_TO_WORD("DB_AgvRemote".RxBuf[#i]);
+			FOR #j := 0 TO 7 DO
+				IF (#crcCalc AND 16#0001) <> 0 THEN
+					#crcCalc := SHR(IN := #crcCalc, N := 1) XOR 16#A001;
+				ELSE
+					#crcCalc := SHR(IN := #crcCalc, N := 1);
+				END_IF;
+			END_FOR;
+		END_FOR;
+		#crcRx := SHL(IN := BYTE_TO_WORD("DB_AgvRemote".RxBuf[22]), N := 8) OR BYTE_TO_WORD("DB_AgvRemote".RxBuf[23]);
+
+		IF #crcCalc = #crcRx THEN
+			#rxType := "DB_AgvRemote".RxBuf[3];
+
+			IF #rxType = 4 THEN
+				// Auth: PIN in bytes 8..15
+				#pinRx := 0;
+				FOR #i := 8 TO 15 DO
+					#pinRx := SHL(IN := #pinRx, N := 8) OR BYTE_TO_LWORD("DB_AgvRemote".RxBuf[#i]);
+				END_FOR;
+				#authOk := (#AgvPin > 0) AND (#pinRx = LINT_TO_LWORD(#AgvPin));
+				#authed := #authOk;
+				#pendAuth := TRUE;
+				IF #authOk THEN
+					#pendTelemetry := TRUE;
+					#pendIdentity := TRUE;
+				END_IF;
+
+			ELSIF #rxType = 1 THEN
+				IF NOT #authed THEN
+					// Command before a valid PIN: reject and drop the session.
+					#authOk := FALSE;
+					#pendAuth := TRUE;
+				ELSE
+					#seq := SHL(IN := BYTE_TO_DWORD("DB_AgvRemote".RxBuf[4]), N := 24)
+						 OR SHL(IN := BYTE_TO_DWORD("DB_AgvRemote".RxBuf[5]), N := 16)
+						 OR SHL(IN := BYTE_TO_DWORD("DB_AgvRemote".RxBuf[6]), N := 8)
+						 OR BYTE_TO_DWORD("DB_AgvRemote".RxBuf[7]);
+					#flags := SHL(IN := BYTE_TO_WORD("DB_AgvRemote".RxBuf[20]), N := 8) OR BYTE_TO_WORD("DB_AgvRemote".RxBuf[21]);
+
+					IF #seq <> #lastSeq THEN
+						#lastSeq := #seq;
+						#wdTimer(IN := FALSE, PT := T#500ms);
+
+						#CmdSpeed    := WORD_TO_INT(SHL(IN := BYTE_TO_WORD("DB_AgvRemote".RxBuf[16]), N := 8) OR BYTE_TO_WORD("DB_AgvRemote".RxBuf[17]));
+						#CmdRotation := WORD_TO_INT(SHL(IN := BYTE_TO_WORD("DB_AgvRemote".RxBuf[18]), N := 8) OR BYTE_TO_WORD("DB_AgvRemote".RxBuf[19]));
+
+						IF (#flags AND 16#0001) <> 0 THEN #estopLatched := TRUE; END_IF;
+						IF (#flags AND 16#0002) <> 0 AND #PlcEStopOK THEN #estopLatched := FALSE; END_IF;
+						#CmdEnable := (#flags AND 16#0004) <> 0;
+					END_IF;
+				END_IF;
+			END_IF;
+		END_IF;
+	END_IF;
+END_IF;
+#Authenticated := #authed;
+
+#wdTimer(IN := #Connected, PT := T#500ms);
+#LinkTimeout := #wdTimer.Q OR NOT #Connected;
+
+IF #LinkTimeout OR #estopLatched OR NOT #PlcEStopOK THEN
+	#CmdSpeed := 0;
+	#CmdRotation := 0;
+	#CmdEnable := FALSE;
+END_IF;
+
+// ---- Transmit scheduling: status every 100 ms, telemetry every 500 ms, identity every 2 s ----
+#sndTimer(IN := #Connected AND NOT #sndTimer.Q, PT := T#100ms);
+IF #sndTimer.Q THEN
+	#statusDue := TRUE;
+	#tick := #tick + 1;
+	IF #tick MOD 5 = 0 THEN #pendTelemetry := TRUE; END_IF;
+	IF #tick MOD 20 = 0 THEN #pendIdentity := TRUE; END_IF;
+END_IF;
+
+IF #Connected AND NOT #sndBusy AND NOT #sndReq THEN
+	#frameType := 0;
+	IF #pendAuth THEN
+		#frameType := 5; #pendAuth := FALSE;
+	ELSIF #statusDue THEN
+		#frameType := 2; #statusDue := FALSE;
+	ELSIF #pendTelemetry AND #authed THEN
+		#frameType := 3; #pendTelemetry := FALSE;
+	ELSIF #pendIdentity AND #authed THEN
+		#frameType := 6; #pendIdentity := FALSE;
+	END_IF;
+
+	IF #frameType <> 0 THEN
+		"DB_AgvRemote".TxBuf[0] := 16#4B; "DB_AgvRemote".TxBuf[1] := 16#43;
+		"DB_AgvRemote".TxBuf[2] := 1;     "DB_AgvRemote".TxBuf[3] := #frameType;
+		FOR #i := 4 TO 21 DO
+			"DB_AgvRemote".TxBuf[#i] := 0;
+		END_FOR;
+
+		CASE #frameType OF
+			2:  // Status
+				"DB_AgvRemote".TxBuf[4] := DWORD_TO_BYTE(SHR(IN := #lastSeq, N := 24));
+				"DB_AgvRemote".TxBuf[5] := DWORD_TO_BYTE(SHR(IN := #lastSeq, N := 16));
+				"DB_AgvRemote".TxBuf[6] := DWORD_TO_BYTE(SHR(IN := #lastSeq, N := 8));
+				"DB_AgvRemote".TxBuf[7] := DWORD_TO_BYTE(#lastSeq);
+				"DB_AgvRemote".TxBuf[16] := WORD_TO_BYTE(SHR(IN := INT_TO_WORD(#ActSpeed), N := 8));
+				"DB_AgvRemote".TxBuf[17] := WORD_TO_BYTE(INT_TO_WORD(#ActSpeed));
+				"DB_AgvRemote".TxBuf[18] := WORD_TO_BYTE(SHR(IN := INT_TO_WORD(#ActRotation), N := 8));
+				"DB_AgvRemote".TxBuf[19] := WORD_TO_BYTE(INT_TO_WORD(#ActRotation));
+
+				#flags := 0;
+				IF #estopLatched OR NOT #PlcEStopOK THEN #flags := #flags OR 16#0001; END_IF;
+				IF #AgvReady  THEN #flags := #flags OR 16#0002; END_IF;
+				IF #AgvFault  THEN #flags := #flags OR 16#0004; END_IF;
+				IF #CmdEnable THEN #flags := #flags OR 16#0008; END_IF;
+				"DB_AgvRemote".TxBuf[20] := WORD_TO_BYTE(SHR(IN := #flags, N := 8));
+				"DB_AgvRemote".TxBuf[21] := WORD_TO_BYTE(#flags);
+
+			3:  // Telemetry
+				#batt10 := REAL_TO_INT(LIMIT(MN := 0.0, IN := #BatteryPercent, MX := 100.0) * 10.0);
+				"DB_AgvRemote".TxBuf[16] := WORD_TO_BYTE(SHR(IN := INT_TO_WORD(#batt10), N := 8));
+				"DB_AgvRemote".TxBuf[17] := WORD_TO_BYTE(INT_TO_WORD(#batt10));
+
+				#errs := #ExtErrors AND 16#0034;            // bits 2, 4, 5 from outside
+				IF NOT #PlcEStopOK THEN #errs := #errs OR 16#0001; END_IF;
+				IF #AgvFault       THEN #errs := #errs OR 16#0002; END_IF;
+				IF #LinkTimeout    THEN #errs := #errs OR 16#0008; END_IF;
+				"DB_AgvRemote".TxBuf[20] := WORD_TO_BYTE(SHR(IN := #errs, N := 8));
+				"DB_AgvRemote".TxBuf[21] := WORD_TO_BYTE(#errs);
+
+			5:  // AuthResult
+				IF #authOk THEN
+					"DB_AgvRemote".TxBuf[21] := 1;
+				ELSE
+					#denyPending := TRUE;
+				END_IF;
+
+			6:  // Identity: plate characters in bytes 4..21
+				#plateLen := MIN(IN1 := LEN(#Plate), IN2 := 18);
+				FOR #i := 1 TO #plateLen DO
+					"DB_AgvRemote".TxBuf[3 + #i] := CHAR_TO_BYTE(#Plate[#i]);
+				END_FOR;
+		END_CASE;
+
+		#crcCalc := 16#FFFF;
+		FOR #i := 0 TO 21 DO
+			#crcCalc := #crcCalc XOR BYTE_TO_WORD("DB_AgvRemote".TxBuf[#i]);
+			FOR #j := 0 TO 7 DO
+				IF (#crcCalc AND 16#0001) <> 0 THEN
+					#crcCalc := SHR(IN := #crcCalc, N := 1) XOR 16#A001;
+				ELSE
+					#crcCalc := SHR(IN := #crcCalc, N := 1);
+				END_IF;
+			END_FOR;
+		END_FOR;
+		"DB_AgvRemote".TxBuf[22] := WORD_TO_BYTE(SHR(IN := #crcCalc, N := 8));
+		"DB_AgvRemote".TxBuf[23] := WORD_TO_BYTE(#crcCalc);
+		#sndReq := TRUE;
+	END_IF;
+END_IF;
+
+#statSnd(REQ := #sndReq, ID := 1, LEN := 24, DATA := "DB_AgvRemote".TxBuf,
+		 DONE => #sndDone, BUSY => #sndBusy, ERROR => #sndError, STATUS => #sndStatus);
+IF #sndDone OR #sndError THEN
+	#sndReq := FALSE;
+	IF #denyPending THEN
+		#denyPending := FALSE;
+		#dropReq := TRUE;   // PIN rejected: close the connection after the AuthResult was sent
+	END_IF;
+END_IF;
+END_FUNCTION_BLOCK
