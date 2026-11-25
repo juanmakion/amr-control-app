@@ -444,7 +444,7 @@ public class OpcUaReconnectionTests
             if (node == RemoteId)
             {
                 await WaitStageAsync("remote-browse", token);
-                return OpcUaRemoteTestData.Names.Select(field => new ReferenceDescription
+                return OpcUaRemoteTestData.Names.Append("ACAHeartbeat").Select(field => new ReferenceDescription
                 { BrowseName = new QualifiedName(field, 5), NodeId = RemoteNodeId(field) }).ToArray();
             }
             Assert.Equal(SimulationId, node);
@@ -461,6 +461,11 @@ public class OpcUaReconnectionTests
             _changed = changed;
             _subscriptionLost = lost;
             return Subscription = new SubscriptionDouble(this);
+        }
+        public Task WriteHeartbeatAsync(NodeId node, int value, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
         }
         public async Task<IReadOnlyList<DataValue>> ReadAsync(OpcUaNodeSet nodes, CancellationToken token)
         {

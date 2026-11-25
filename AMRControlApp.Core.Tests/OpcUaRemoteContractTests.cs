@@ -124,7 +124,7 @@ internal static class OpcUaRemoteTestData
     internal static readonly ControllerRemoteControlState State = new(1, true, false, true, false, true, 3, false);
 
     internal static OpcUaRemoteNodeSet Nodes(Func<string, NodeId> id) => new(id(Names[0]), id(Names[1]), id(Names[2]),
-        id(Names[3]), id(Names[4]), id(Names[5]), id(Names[6]), id(Names[7]));
+        id(Names[3]), id(Names[4]), id(Names[5]), id(Names[6]), id(Names[7]), id("ACAHeartbeat"));
 
     internal static DataValue[] Values(ControllerRemoteControlState? state = null)
     {

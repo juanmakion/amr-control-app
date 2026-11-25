@@ -417,7 +417,7 @@ public class OpcUaConnectionTests
         public NamespaceTable NamespaceUris { get; } = new();
         public ReferenceDescription[] Root { get; set; } = [Reference("AMRSimulation"), Reference("AMRRemoteControl")];
         public ReferenceDescription[] Children { get; set; } = [Reference("Connected"), Reference("ActualLinearVelocity"), Reference("LifterActualHeight")];
-        public ReferenceDescription[] RemoteChildren { get; set; } = OpcUaRemoteTestData.Names.Select(Reference).ToArray();
+        public ReferenceDescription[] RemoteChildren { get; set; } = OpcUaRemoteTestData.Names.Append("ACAHeartbeat").Select(Reference).ToArray();
         public List<NodeId> Browsed { get; } = [];
         public int Reads { get; private set; }
         public int Disposed { get; private set; }
@@ -427,6 +427,7 @@ public class OpcUaConnectionTests
         public TaskCompletionSource? ReleaseRead { get; set; }
         public Action? OnSubscribe { get; set; }
         public Action? OnBrowse { get; set; }
+        public Func<NodeId, int, CancellationToken, Task>? OnHeartbeat { get; set; }
         public Action<OpcUaField, DataValue>? Changed { get; private set; }
         public event Action? Lost;
         public Action? OldLost { get; private set; }
@@ -457,6 +458,11 @@ public class OpcUaConnectionTests
             Browsed.Add(node);
             return Task.FromResult<IReadOnlyList<ReferenceDescription>>(node == new NodeId("ServerInterfaces", 3) ? Root :
                 node == new NodeId("node-AMRRemoteControl", 2) ? RemoteChildren : Children);
+        }
+        public Task WriteHeartbeatAsync(NodeId node, int value, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return OnHeartbeat?.Invoke(node, value, token) ?? Task.CompletedTask;
         }
         public async Task<IReadOnlyList<DataValue>> ReadAsync(OpcUaNodeSet nodes, CancellationToken token)
         {

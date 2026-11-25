@@ -5,7 +5,19 @@ using System.Threading.Channels;
 
 namespace KionController.Core.Connections.OpcUa;
 
-/// <summary>Read-only subscriptions with fresh-session recovery; the caller owns the receive loop.</summary>
+internal interface IHeartbeatTimer : IDisposable
+{
+    ValueTask<bool> WaitForNextTickAsync(CancellationToken cancellationToken);
+}
+
+internal sealed class PeriodicHeartbeatTimer : IHeartbeatTimer
+{
+    private readonly PeriodicTimer _timer = new(TimeSpan.FromMilliseconds(100));
+    public ValueTask<bool> WaitForNextTickAsync(CancellationToken cancellationToken) => _timer.WaitForNextTickAsync(cancellationToken);
+    public void Dispose() => _timer.Dispose();
+}
+
+/// <summary>OPC UA subscriptions and session heartbeat with fresh-session recovery.</summary>
 public sealed class OpcUaControllerConnection : IControllerConnection
 {
     private sealed class Run
@@ -28,6 +40,7 @@ public sealed class OpcUaControllerConnection : IControllerConnection
         internal readonly Dictionary<OpcUaField, DataValue> Pending = [];
         internal ControllerTelemetry? Snapshot;
         internal IOpcUaSubscription? Subscription;
+        internal Task? Heartbeat;
         internal Action? LostHandler;
         internal Exception? Error;
         internal bool Closed;
@@ -36,6 +49,7 @@ public sealed class OpcUaControllerConnection : IControllerConnection
     private readonly ConnectionSettings _settings;
     private readonly Func<ConnectionSettings, CancellationToken, Task<IOpcUaSession>> _open;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
+    private readonly Func<IHeartbeatTimer> _heartbeatTimer;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private readonly object _sync = new();
     private Run? _run;
@@ -45,13 +59,14 @@ public sealed class OpcUaControllerConnection : IControllerConnection
 
     public OpcUaControllerConnection(ConnectionSettings settings) : this(settings, SdkOpcUaSession.OpenAsync) { }
     internal OpcUaControllerConnection(ConnectionSettings settings, Func<ConnectionSettings, CancellationToken, Task<IOpcUaSession>> open,
-        Func<TimeSpan, CancellationToken, Task>? delay = null)
+        Func<TimeSpan, CancellationToken, Task>? delay = null, Func<IHeartbeatTimer>? heartbeatTimer = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(open);
         _settings = settings;
         _open = open;
         _delay = delay ?? ((duration, token) => Task.Delay(duration, token));
+        _heartbeatTimer = heartbeatTimer ?? (() => new PeriodicHeartbeatTimer());
     }
     public ControllerConnectionState State { get { lock (_sync) return _state; } }
     public bool IsConnected => State == ControllerConnectionState.Connected;
@@ -162,8 +177,9 @@ public sealed class OpcUaControllerConnection : IControllerConnection
                 run.Updates.Writer.TryWrite((epoch, epoch.Snapshot));
                 // TODO: Future RemoteControl MUST initialize Deadman=false, LinearVelocity=0,
                 // AngularVelocity=0, ControlRequest=false before requesting ControlOwner again.
-                // Reconnection must never resume movement automatically. No writes are implemented here.
+                // Reconnection must never resume movement automatically.
                 SetStateLocked(ControllerConnectionState.Connected);
+                epoch.Heartbeat = Task.Run(() => HeartbeatAsync(run, epoch, nodes.Remote.ACAHeartbeat));
             }
         }
         catch (Exception ex)
@@ -220,6 +236,38 @@ public sealed class OpcUaControllerConnection : IControllerConnection
                     run.Updates.Writer.TryComplete(new IOException("OPC UA recovery failed."));
                 }
             }
+        }
+    }
+
+    internal static int NextHeartbeat(int value) => unchecked(value + 1);
+
+    private async Task HeartbeatAsync(Run run, Epoch epoch, NodeId node)
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(run.Cancellation.Token, epoch.Cancellation.Token);
+        var token = cancellation.Token;
+        var value = 0;
+        try
+        {
+            using var timer = _heartbeatTimer();
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                Task write;
+                lock (_sync)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!IsCurrentLocked(run, epoch) || _state != ControllerConnectionState.Connected) return;
+                    write = epoch.Session.WriteHeartbeatAsync(node, value, token);
+                }
+                await write;
+                value = NextHeartbeat(value);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            var reason = ex is ServiceResultException serviceError ? serviceError.StatusCode.ToString() : ex.GetType().Name;
+            Trace.TraceWarning("OPC UA ACAHeartbeat write failed ({0}); reconnecting.", reason);
+            OnLost(run, epoch);
         }
     }
 
@@ -333,6 +381,7 @@ public sealed class OpcUaControllerConnection : IControllerConnection
         }
         try
         {
+            if (epoch.Heartbeat is not null) await epoch.Heartbeat;
             if (epoch.LostHandler is not null) epoch.Session.Lost -= epoch.LostHandler;
             try { if (epoch.Subscription is not null) await epoch.Subscription.DisposeAsync(); }
             finally { await epoch.Session.DisposeAsync(); }
