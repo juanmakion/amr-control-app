@@ -15,7 +15,27 @@ internal interface IOpcUaSession : IAsyncDisposable
     Task<IOpcUaSubscription> SubscribeAsync(OpcUaNodeSet nodes, ConnectionSettings settings, Action<OpcUaField, DataValue> changed, Action lost, CancellationToken token);
 }
 
-internal sealed record OpcUaNodeSet(NodeId Connected, NodeId ActualLinearVelocity, NodeId LifterActualHeight);
+internal sealed record OpcUaRemoteNodeSet(NodeId ControlOwner, NodeId ACAControlAccepted, NodeId ACAControlActive,
+    NodeId ACACommunicationOk, NodeId RemoteDriveEnabled, NodeId SafetyOk, NodeId OperatingMode, NodeId RemoteFault);
+
+internal sealed record OpcUaNodeSet(NodeId Connected, NodeId ActualLinearVelocity, NodeId LifterActualHeight,
+    OpcUaRemoteNodeSet Remote)
+{
+    internal IEnumerable<(OpcUaField Field, NodeId Node)> Fields =>
+    [
+        (OpcUaField.Connected, Connected),
+        (OpcUaField.ActualLinearVelocity, ActualLinearVelocity),
+        (OpcUaField.LifterActualHeight, LifterActualHeight),
+        (OpcUaField.ControlOwner, Remote.ControlOwner),
+        (OpcUaField.ACAControlAccepted, Remote.ACAControlAccepted),
+        (OpcUaField.ACAControlActive, Remote.ACAControlActive),
+        (OpcUaField.ACACommunicationOk, Remote.ACACommunicationOk),
+        (OpcUaField.RemoteDriveEnabled, Remote.RemoteDriveEnabled),
+        (OpcUaField.SafetyOk, Remote.SafetyOk),
+        (OpcUaField.OperatingMode, Remote.OperatingMode),
+        (OpcUaField.RemoteFault, Remote.RemoteFault)
+    ];
+}
 
 internal static class OpcUaMapping
 {
@@ -26,9 +46,20 @@ internal static class OpcUaMapping
         var rootChildren = await session.BrowseAsync(Root, token);
         var simulation = Find(rootChildren, "AMRSimulation", session.NamespaceUris);
         var children = await session.BrowseAsync(simulation, token);
-        return new(Find(children, "Connected", session.NamespaceUris),
-            Find(children, "ActualLinearVelocity", session.NamespaceUris),
-            Find(children, "LifterActualHeight", session.NamespaceUris));
+        var connected = Find(children, "Connected", session.NamespaceUris);
+        var velocity = Find(children, "ActualLinearVelocity", session.NamespaceUris);
+        var height = Find(children, "LifterActualHeight", session.NamespaceUris);
+        var remote = Find(rootChildren, "AMRRemoteControl", session.NamespaceUris);
+        var remoteChildren = await session.BrowseAsync(remote, token);
+        return new(connected, velocity, height, new OpcUaRemoteNodeSet(
+            Find(remoteChildren, "ControlOwner", session.NamespaceUris),
+            Find(remoteChildren, "ACAControlAccepted", session.NamespaceUris),
+            Find(remoteChildren, "ACAControlActive", session.NamespaceUris),
+            Find(remoteChildren, "ACACommunicationOk", session.NamespaceUris),
+            Find(remoteChildren, "RemoteDriveEnabled", session.NamespaceUris),
+            Find(remoteChildren, "SafetyOk", session.NamespaceUris),
+            Find(remoteChildren, "OperatingMode", session.NamespaceUris),
+            Find(remoteChildren, "RemoteFault", session.NamespaceUris)));
     }
 
     private static NodeId Find(IReadOnlyList<ReferenceDescription> children, string name, NamespaceTable namespaceUris)
@@ -45,7 +76,7 @@ internal static class OpcUaMapping
 
     internal static ControllerTelemetry Convert(IReadOnlyList<DataValue> values)
     {
-        if (values.Count != 3) throw new InvalidDataException("OPC UA read did not return three values.");
+        if (values.Count != 11) throw new InvalidDataException("OPC UA read did not return eleven values.");
         string[] names = ["Connected", "ActualLinearVelocity", "LifterActualHeight"];
         for (var i = 0; i < 3; i++)
             if (!StatusCode.IsGood(values[i].StatusCode))
@@ -53,7 +84,28 @@ internal static class OpcUaMapping
         if (!values[0].WrappedValue.TryGetValue(out bool connected))
             throw new InvalidDataException("OPC UA node 'Connected' must be a Boolean.");
         return new ControllerTelemetry(ActualLinearVelocity: Float(values[1].WrappedValue.AsBoxedObject(), names[1]),
-            LifterActualHeightMm: Float(values[2].WrappedValue.AsBoxedObject(), names[2]), PlcConnected: connected);
+            LifterActualHeightMm: Float(values[2].WrappedValue.AsBoxedObject(), names[2]), PlcConnected: connected)
+        {
+            RemoteControl = new ControllerRemoteControlState(
+                ReadByte(values[3], "ControlOwner"), ReadBoolean(values[4], "ACAControlAccepted"),
+                ReadBoolean(values[5], "ACAControlActive"), ReadBoolean(values[6], "ACACommunicationOk"),
+                ReadBoolean(values[7], "RemoteDriveEnabled"), ReadBoolean(values[8], "SafetyOk"),
+                ReadByte(values[9], "OperatingMode"), ReadBoolean(values[10], "RemoteFault"))
+        };
+    }
+
+    private static bool ReadBoolean(DataValue value, string name)
+    {
+        if (!StatusCode.IsGood(value.StatusCode) || !value.WrappedValue.TryGetValue(out bool result))
+            throw new InvalidDataException($"OPC UA node '{name}' must be a Boolean with good status.");
+        return result;
+    }
+
+    private static byte ReadByte(DataValue value, string name)
+    {
+        if (!StatusCode.IsGood(value.StatusCode) || !value.WrappedValue.TryGetValue(out byte result))
+            throw new InvalidDataException($"OPC UA node '{name}' must be a Byte with good status.");
+        return result;
     }
 
     internal static ControllerTelemetry Apply(ControllerTelemetry snapshot, OpcUaField field, DataValue value)
@@ -64,8 +116,25 @@ internal static class OpcUaMapping
             if (!value.WrappedValue.TryGetValue(out bool connected)) throw new InvalidDataException("OPC UA node 'Connected' must be a Boolean.");
             return snapshot with { PlcConnected = connected };
         }
-        var number = Float(value.WrappedValue.AsBoxedObject(), field.ToString());
-        return field == OpcUaField.ActualLinearVelocity ? snapshot with { ActualLinearVelocity = number } : snapshot with { LifterActualHeightMm = number };
+        if (field == OpcUaField.ActualLinearVelocity || field == OpcUaField.LifterActualHeight)
+        {
+            var number = Float(value.WrappedValue.AsBoxedObject(), field.ToString());
+            return field == OpcUaField.ActualLinearVelocity ? snapshot with { ActualLinearVelocity = number } : snapshot with { LifterActualHeightMm = number };
+        }
+        var remote = snapshot.RemoteControl ?? new ControllerRemoteControlState(0, false, false, false, false, false, 0, false);
+        remote = field switch
+        {
+            OpcUaField.ControlOwner => remote with { ControlOwner = ReadByte(value, field.ToString()) },
+            OpcUaField.ACAControlAccepted => remote with { ACAControlAccepted = ReadBoolean(value, field.ToString()) },
+            OpcUaField.ACAControlActive => remote with { ACAControlActive = ReadBoolean(value, field.ToString()) },
+            OpcUaField.ACACommunicationOk => remote with { ACACommunicationOk = ReadBoolean(value, field.ToString()) },
+            OpcUaField.RemoteDriveEnabled => remote with { RemoteDriveEnabled = ReadBoolean(value, field.ToString()) },
+            OpcUaField.SafetyOk => remote with { SafetyOk = ReadBoolean(value, field.ToString()) },
+            OpcUaField.OperatingMode => remote with { OperatingMode = ReadByte(value, field.ToString()) },
+            OpcUaField.RemoteFault => remote with { RemoteFault = ReadBoolean(value, field.ToString()) },
+            _ => throw new InvalidDataException($"Unknown OPC UA field '{field}'.")
+        };
+        return snapshot with { RemoteControl = remote };
     }
 
     private static float Float(object? value, string name)
@@ -191,9 +260,8 @@ internal sealed class SdkOpcUaSession : IOpcUaSession
 
     public async Task<IReadOnlyList<DataValue>> ReadAsync(OpcUaNodeSet nodes, CancellationToken token)
     {
-        ReadValueId[] request = [new() { NodeId = nodes.Connected, AttributeId = Attributes.Value },
-            new() { NodeId = nodes.ActualLinearVelocity, AttributeId = Attributes.Value },
-            new() { NodeId = nodes.LifterActualHeight, AttributeId = Attributes.Value }];
+        ReadValueId[] request = nodes.Fields.Select(field => new ReadValueId
+        { NodeId = field.Node, AttributeId = Attributes.Value }).ToArray();
         var result = await _session.ReadAsync(null, 0, TimestampsToReturn.Neither, request, token);
         if (result.ResponseHeader is null || !StatusCode.IsGood(result.ResponseHeader.ServiceResult))
             throw new InvalidDataException("OPC UA read returned a non-good service status.");

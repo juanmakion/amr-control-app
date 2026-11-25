@@ -22,7 +22,7 @@ public class OpcUaConnectionTests
         double v => Variant.From(v), string v => Variant.From(v), _ => throw new ArgumentException()
     });
     private static DataValue[] Values(object connected, object velocity, object height) =>
-        [Value(connected), Value(velocity), Value(height)];
+        [Value(connected), Value(velocity), Value(height), .. OpcUaRemoteTestData.Values()];
 
     [Theory]
     [InlineData(true)]
@@ -163,10 +163,13 @@ public class OpcUaConnectionTests
         using var template = new Subscription(DefaultTelemetry.Create(_ => { }), new SubscriptionOptions());
         using var subscription = SdkOpcUaSubscription.CreateSubscription(template, settings);
         Assert.Equal(1, subscription.PublishingInterval);
-        var nodes = new OpcUaNodeSet(new NodeId("a", 2), new NodeId("b", 2), new NodeId("c", 2));
+        var nodes = new OpcUaNodeSet(new NodeId("a", 2), new NodeId("b", 2), new NodeId("c", 2),
+            OpcUaRemoteTestData.Nodes(name => new NodeId("remote-" + name, 4)));
         var items = SdkOpcUaSubscription.CreateItems(subscription, nodes, settings);
-        Assert.Equal(new[] { nodes.Connected, nodes.ActualLinearVelocity, nodes.LifterActualHeight }, items.Select(x => x.StartNodeId));
-        Assert.Equal(new[] { OpcUaField.Connected, OpcUaField.ActualLinearVelocity, OpcUaField.LifterActualHeight }, items.Select(x => (OpcUaField)x.Handle!));
+        Assert.Equal(11, items.Count);
+        Assert.Equal(nodes.Fields.Select(field => field.Node), items.Select(x => x.StartNodeId));
+        Assert.Equal(Enum.GetValues<OpcUaField>(), items.Select(x => (OpcUaField)x.Handle!));
+        Assert.Equal(OpcUaRemoteTestData.Names, items.Skip(3).Select(item => item.Handle!.ToString()));
         Assert.All(items, item => { Assert.Equal(Attributes.Value, item.AttributeId); Assert.Equal(37, item.SamplingInterval); Assert.Equal(4u, item.QueueSize); Assert.False(item.DiscardOldest); });
     }
 
@@ -409,11 +412,13 @@ public class OpcUaConnectionTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => connection.ConnectAsync());
     }
 
-    private sealed class FakeSession : IOpcUaSession
+    internal sealed class FakeSession : IOpcUaSession
     {
         public NamespaceTable NamespaceUris { get; } = new();
-        public ReferenceDescription[] Root { get; set; } = [Reference("AMRSimulation")];
+        public ReferenceDescription[] Root { get; set; } = [Reference("AMRSimulation"), Reference("AMRRemoteControl")];
         public ReferenceDescription[] Children { get; set; } = [Reference("Connected"), Reference("ActualLinearVelocity"), Reference("LifterActualHeight")];
+        public ReferenceDescription[] RemoteChildren { get; set; } = OpcUaRemoteTestData.Names.Select(Reference).ToArray();
+        public List<NodeId> Browsed { get; } = [];
         public int Reads { get; private set; }
         public int Disposed { get; private set; }
         public bool BlockReads { get; set; }
@@ -449,7 +454,9 @@ public class OpcUaConnectionTests
             token.ThrowIfCancellationRequested();
             OnBrowse?.Invoke();
             token.ThrowIfCancellationRequested();
-            return Task.FromResult<IReadOnlyList<ReferenceDescription>>(node == new NodeId("ServerInterfaces", 3) ? Root : Children);
+            Browsed.Add(node);
+            return Task.FromResult<IReadOnlyList<ReferenceDescription>>(node == new NodeId("ServerInterfaces", 3) ? Root :
+                node == new NodeId("node-AMRRemoteControl", 2) ? RemoteChildren : Children);
         }
         public async Task<IReadOnlyList<DataValue>> ReadAsync(OpcUaNodeSet nodes, CancellationToken token)
         {

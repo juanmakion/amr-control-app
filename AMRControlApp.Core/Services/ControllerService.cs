@@ -306,7 +306,8 @@ public sealed class ControllerService : IAsyncDisposable
                     telemetry.Status ?? previous?.Status,
                     telemetry.ActualLinearVelocity ?? previous?.ActualLinearVelocity,
                     telemetry.LifterActualHeightMm ?? previous?.LifterActualHeightMm,
-                    telemetry.PlcConnected ?? previous?.PlcConnected);
+                    telemetry.PlcConnected ?? previous?.PlcConnected)
+                { RemoteControl = telemetry.RemoteControl ?? previous?.RemoteControl };
                 if (telemetry.BatteryPercent is { } battery && telemetry.Errors is { } errors)
                 {
                     LastTelemetry = new AgvTelemetry(battery, (AgvErrors)errors);

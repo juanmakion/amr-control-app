@@ -36,6 +36,8 @@ public abstract record ControllerUpdate;
 public record ControllerTelemetry(double? BatteryPercent = null, ControllerErrors? Errors = null, ControllerStatus? Status = null,
     float? ActualLinearVelocity = null, float? LifterActualHeightMm = null, bool? PlcConnected = null) : ControllerUpdate
 {
+    public ControllerRemoteControlState? RemoteControl { get; init; }
+
     public void Deconstruct(out double? batteryPercent, out ControllerErrors? errors, out ControllerStatus? status)
     {
         batteryPercent = BatteryPercent;
@@ -62,5 +64,8 @@ public record ControllerTelemetry(double? BatteryPercent = null, ControllerError
             .Select(Describe);
     }
 }
+
+public sealed record ControllerRemoteControlState(byte ControlOwner, bool ACAControlAccepted, bool ACAControlActive,
+    bool ACACommunicationOk, bool RemoteDriveEnabled, bool SafetyOk, byte OperatingMode, bool RemoteFault);
 
 public record ControllerIdentity(string Plate) : ControllerUpdate;

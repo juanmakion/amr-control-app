@@ -100,7 +100,11 @@ public class OpcUaReconnectionTests
     public async Task Recovery_rebrowses_all_nodes_creates_new_subscription_and_reads_new_snapshot()
     {
         var first = new SessionDouble("first") { Velocity = 7, Height = 8, Connected = true };
-        var second = new SessionDouble("new-download") { Velocity = 31, Height = 42, Connected = false };
+        var second = new SessionDouble("new-download")
+        {
+            Velocity = 31, Height = 42, Connected = false,
+            RemoteState = OpcUaRemoteTestData.State with { ControlOwner = 2, RemoteFault = true }
+        };
         var opener = new Opener(first, second);
         var delay = new ControlledDelay();
         await using var connection = new OpcUaControllerConnection(Settings(), opener.OpenAsync, delay.WaitAsync);
@@ -110,8 +114,12 @@ public class OpcUaReconnectionTests
         (await delay.NextAsync()).Release();
         var snapshot = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.Equal((false, 31f, 42f), (snapshot.PlcConnected, snapshot.ActualLinearVelocity, snapshot.LifterActualHeightMm));
-        Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), second.SimulationId }, second.Browsed);
-        Assert.Equal(new OpcUaNodeSet(second.Id("Connected"), second.Id("ActualLinearVelocity"), second.Id("LifterActualHeight")), second.Nodes);
+        Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), second.SimulationId, second.RemoteId }, second.Browsed);
+        Assert.Equal(new OpcUaNodeSet(second.Id("Connected"), second.Id("ActualLinearVelocity"), second.Id("LifterActualHeight"),
+            OpcUaRemoteTestData.Nodes(second.RemoteNodeId)), second.Nodes);
+        Assert.Equal(second.RemoteState, snapshot.RemoteControl);
+        Assert.NotEqual(first.RemoteState, snapshot.RemoteControl);
+        Assert.NotEqual(first.Nodes!.Remote, second.Nodes!.Remote);
         Assert.NotEqual(first.Nodes, second.Nodes);
         Assert.NotSame(first.Subscription, second.Subscription);
         Assert.Equal(1, first.Reads);
@@ -123,6 +131,7 @@ public class OpcUaReconnectionTests
     [Theory]
     [InlineData("open")]
     [InlineData("browse")]
+    [InlineData("remote-browse")]
     [InlineData("subscription")]
     [InlineData("read")]
     public async Task Connected_is_not_reported_until_every_initialization_stage_completes(string stage)
@@ -254,11 +263,13 @@ public class OpcUaReconnectionTests
         Assert.Equal(2, opener.Attempts);
     }
 
-    [Fact]
-    public async Task Failed_reinitialization_is_disposed_and_next_attempt_uses_fresh_nodes()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Failed_reinitialization_is_disposed_and_next_attempt_uses_fresh_nodes(bool missingRemote)
     {
         var first = new SessionDouble("first");
-        var invalid = new SessionDouble("invalid") { MissingHeight = true };
+        var invalid = new SessionDouble("invalid") { MissingHeight = !missingRemote, MissingRemote = missingRemote };
         var recovered = new SessionDouble("recovered");
         var opener = new Opener(first, invalid, recovered);
         var delay = new ControlledDelay();
@@ -389,11 +400,15 @@ public class OpcUaReconnectionTests
     {
         public NamespaceTable NamespaceUris { get; } = new();
         public NodeId SimulationId => Id("AMRSimulation");
+        public NodeId RemoteId => Id("AMRRemoteControl");
         public NodeId Id(string field) => new($"{name}-{field}", 4);
+        public NodeId RemoteNodeId(string field) => new($"{name}-remote-{field}", 5);
         public bool Connected { get; init; } = true;
         public float Velocity { get; init; } = 12;
         public float Height { get; init; } = 23;
+        public ControllerRemoteControlState RemoteState { get; init; } = OpcUaRemoteTestData.State;
         public bool MissingHeight { get; init; }
+        public bool MissingRemote { get; init; }
         public bool FailSubscriptionDisposal { get; init; }
         public string? BlockStage { get; init; }
         public TaskCompletionSource StageStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -424,7 +439,14 @@ public class OpcUaReconnectionTests
         {
             Browsed.Add(node);
             await WaitStageAsync("browse", token);
-            if (node == new NodeId("ServerInterfaces", 3)) return [Reference("AMRSimulation")];
+            if (node == new NodeId("ServerInterfaces", 3)) return MissingRemote ? [Reference("AMRSimulation")] :
+                [Reference("AMRSimulation"), Reference("AMRRemoteControl")];
+            if (node == RemoteId)
+            {
+                await WaitStageAsync("remote-browse", token);
+                return OpcUaRemoteTestData.Names.Select(field => new ReferenceDescription
+                { BrowseName = new QualifiedName(field, 5), NodeId = RemoteNodeId(field) }).ToArray();
+            }
             Assert.Equal(SimulationId, node);
             return MissingHeight ? [Reference("Connected"), Reference("ActualLinearVelocity")] :
                 [Reference("Connected"), Reference("ActualLinearVelocity"), Reference("LifterActualHeight")];
@@ -445,7 +467,8 @@ public class OpcUaReconnectionTests
             Reads++;
             await WaitStageAsync("read", token);
             Assert.Equal(Nodes, nodes);
-            return [new DataValue(Variant.From(Connected)), new DataValue(Variant.From(Velocity)), new DataValue(Variant.From(Height))];
+            return [new DataValue(Variant.From(Connected)), new DataValue(Variant.From(Velocity)), new DataValue(Variant.From(Height)),
+                .. OpcUaRemoteTestData.Values(RemoteState)];
         }
         public ValueTask DisposeAsync() { Disposed++; DisposalOrder.Add("session"); return ValueTask.CompletedTask; }
         private sealed class SubscriptionDouble(SessionDouble session) : IOpcUaSubscription

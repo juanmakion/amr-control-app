@@ -4,7 +4,12 @@ using Opc.Ua.Client;
 
 namespace KionController.Core.Connections.OpcUa;
 
-internal enum OpcUaField { Connected, ActualLinearVelocity, LifterActualHeight }
+internal enum OpcUaField
+{
+    Connected, ActualLinearVelocity, LifterActualHeight,
+    ControlOwner, ACAControlAccepted, ACAControlActive, ACACommunicationOk,
+    RemoteDriveEnabled, SafetyOk, OperatingMode, RemoteFault
+}
 
 internal interface IOpcUaSubscription : IAsyncDisposable { }
 
@@ -57,14 +62,12 @@ internal sealed class SdkOpcUaSubscription : IOpcUaSubscription
 
     internal static IReadOnlyList<MonitoredItem> CreateItems(Subscription subscription, OpcUaNodeSet nodes, ConnectionSettings settings)
     {
-        return new[] { (OpcUaField.Connected, nodes.Connected),
-            (OpcUaField.ActualLinearVelocity, nodes.ActualLinearVelocity), (OpcUaField.LifterActualHeight, nodes.LifterActualHeight) }
-            .Select(pair => new MonitoredItem(subscription.DefaultItem, false, false)
+        return nodes.Fields.Select(pair => new MonitoredItem(subscription.DefaultItem, false, false)
             {
-                StartNodeId = pair.Item2, AttributeId = Attributes.Value,
+                StartNodeId = pair.Node, AttributeId = Attributes.Value,
                 SamplingInterval = checked((int)Math.Ceiling(settings.OpcUaSamplingInterval.TotalMilliseconds)),
                 QueueSize = settings.OpcUaQueueSize, DiscardOldest = settings.OpcUaDiscardOldest,
-                Handle = pair.Item1
+                Handle = pair.Field
             }).ToArray();
     }
 
