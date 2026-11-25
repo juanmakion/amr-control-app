@@ -10,11 +10,18 @@ public sealed record ConnectionSettings(
 {
     /// <summary>Defaults to TCP so existing JSON connection files remain compatible.</summary>
     public ControllerConnectionType Type { get; init; } = ControllerConnectionType.Tcp;
-    public string? OpcUaEndpointUrl { get; init; }
+    public string? OpcUaEndpointUrl { get; init; } = "opc.tcp://192.168.100.2:4840";
     public string? OpcUaUsername { get; init; }
 
-    /// <summary>Requested OPC UA publishing interval; defaults to 100 milliseconds.</summary>
-    public TimeSpan OpcUaPublishingInterval { get; init; } = TimeSpan.FromMilliseconds(100);
+    /// <summary>Development-only opt-in to an endpoint with no message security.</summary>
+    public bool OpcUaAllowUnsecuredEndpoint { get; init; }
+
+    // TODO: Obtain credentials through SecureStorage instead of an in-memory settings field.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? OpcUaPassword { get; init; }
+
+    /// <summary>OPC UA read polling interval; no subscriptions are created in this iteration.</summary>
+    public TimeSpan OpcUaPublishingInterval { get; init; } = TimeSpan.FromMilliseconds(500);
 
     /// <summary>Delay before an OPC UA reconnect attempt; defaults to one second.</summary>
     public TimeSpan OpcUaReconnectDelay { get; init; } = TimeSpan.FromSeconds(1);
@@ -26,5 +33,6 @@ public sealed record ConnectionSettings(
     [System.Text.Json.Serialization.JsonIgnore]
     public string? Pin { get; init; }
 
-    public override string ToString() => $"{Host}:{Port}";
+    public override string ToString() => Type == ControllerConnectionType.OpcUa
+        ? $"OPC UA: {OpcUaEndpointUrl}" : $"{Host}:{Port}";
 }

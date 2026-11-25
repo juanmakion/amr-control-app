@@ -16,35 +16,53 @@
                 SelectedItem="{Binding SelectedKnown}"
                 Title="Select" />
 
-            <Label Text="or connect via IP address" />
-            <Entry
-                Text="{Binding Host}"
-                Keyboard="Url"
-                BackgroundColor="{AppThemeBinding Light=#CFF3EE, Dark=#1F3A3A}"
-                Placeholder="192.168.0.231" />
+            <Picker Title="Protocol" ItemsSource="{Binding ConnectionTypes}" SelectedIndex="{Binding ConnectionTypeIndex}" />
 
-            <Label Text="AGV PIN" />
-            <Entry
-                Text="{Binding Pin}"
-                IsPassword="True"
-                Keyboard="Numeric"
-                MaxLength="12"
-                Placeholder="PIN set in the AGV" />
+            <VerticalStackLayout Spacing="14" IsVisible="{Binding IsTcp}">
+                <Label Text="or connect via IP address" />
+                <Entry
+                    Text="{Binding Host}"
+                    Keyboard="Url"
+                    BackgroundColor="{AppThemeBinding Light=#CFF3EE, Dark=#1F3A3A}"
+                    Placeholder="192.168.0.231" />
 
-            <HorizontalStackLayout Spacing="10">
-                <Switch IsToggled="{Binding ShowAdvanced}" />
-                <Label Text="Advanced settings" VerticalOptions="Center" />
-            </HorizontalStackLayout>
+                <Label Text="AGV PIN" />
+                <Entry
+                    Text="{Binding Pin}"
+                    IsPassword="True"
+                    Keyboard="Numeric"
+                    MaxLength="12"
+                    Placeholder="PIN set in the AGV" />
 
-            <VerticalStackLayout Spacing="10" IsVisible="{Binding ShowAdvanced}">
-                <Label Text="Port" />
-                <Entry Text="{Binding Port}" Keyboard="Numeric" />
                 <HorizontalStackLayout Spacing="10">
-                    <Switch IsToggled="{Binding UseTls}" />
-                    <Label Text="Secure connection (TLS)" VerticalOptions="Center" />
+                    <Switch IsToggled="{Binding ShowAdvanced}" />
+                    <Label Text="Advanced settings" VerticalOptions="Center" />
                 </HorizontalStackLayout>
-                <Label Text="Certificate SHA-256 thumbprint (optional)" />
-                <Entry Text="{Binding PinnedThumbprint}" Placeholder="AA:BB:CC..." />
+
+                <VerticalStackLayout Spacing="10" IsVisible="{Binding ShowAdvanced}">
+                    <Label Text="Port" />
+                    <Entry Text="{Binding Port}" Keyboard="Numeric" />
+                    <HorizontalStackLayout Spacing="10">
+                        <Switch IsToggled="{Binding UseTls}" />
+                        <Label Text="Secure connection (TLS)" VerticalOptions="Center" />
+                    </HorizontalStackLayout>
+                    <Label Text="Certificate SHA-256 thumbprint (optional)" />
+                    <Entry Text="{Binding PinnedThumbprint}" Placeholder="AA:BB:CC..." />
+                </VerticalStackLayout>
+            </VerticalStackLayout>
+
+            <VerticalStackLayout Spacing="10" IsVisible="{Binding IsOpcUa}">
+                <Label Text="Endpoint URL" />
+                <Entry Text="{Binding EndpointUrl}" Keyboard="Url" Placeholder="opc.tcp://192.168.100.2:4840" />
+                <Label Text="Username (optional)" />
+                <Entry Text="{Binding Username}" />
+                <Label Text="Password (not saved)" />
+                <Entry Text="{Binding Password}" IsPassword="True" />
+                <HorizontalStackLayout Spacing="10">
+                    <Switch IsToggled="{Binding AllowUnsecuredEndpoint}" />
+                    <Label Text="Allow unsecured endpoint and untrusted certificate (development only)" VerticalOptions="Center" />
+                </HorizontalStackLayout>
+                <Label Text="Read-only development connection. Certificate trust is not verified; messages and credentials may be unencrypted. Use only on an isolated test network." TextColor="DarkOrange" />
             </VerticalStackLayout>
 
             <Label Text="{Binding Error}" TextColor="Red" IsVisible="{Binding HasError}" />

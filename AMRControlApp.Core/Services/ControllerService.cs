@@ -35,6 +35,8 @@ public sealed class ControllerService : IAsyncDisposable
     private long _lastStatusTicks;
 
     public LinkState State { get; private set; } = LinkState.Disconnected;
+    public ControllerConnectionType ConnectionType { get; private set; } = ControllerConnectionType.Tcp;
+    public bool SupportsDriveCommands => _connection?.SupportsDriveCommands == true;
     public AgvFrame? LastStatus { get; private set; }
 
     public event Action<LinkState>? StateChanged;
@@ -53,6 +55,12 @@ public sealed class ControllerService : IAsyncDisposable
     public async Task ConnectAsync(ConnectionSettings s)
     {
         await DisconnectAsync();
+        ConnectionType = s.Type;
+        LastControllerTelemetry = null;
+        LastControllerIdentity = null;
+        LastTelemetry = null;
+        LastIdentity = null;
+        LastStatus = null;
         SetState(LinkState.Connecting);
         try
         {
@@ -64,9 +72,12 @@ public sealed class ControllerService : IAsyncDisposable
             throw;
         }
 
-        _supervisorCts = new CancellationTokenSource();
-        var supCt = _supervisorCts.Token;
-        _supervisor = Task.Run(() => SupervisorAsync(s, supCt));
+        if (SupportsDriveCommands)
+        {
+            _supervisorCts = new CancellationTokenSource();
+            var supCt = _supervisorCts.Token;
+            _supervisor = Task.Run(() => SupervisorAsync(s, supCt));
+        }
     }
 
     private async Task OpenSessionAsync(ConnectionSettings s, bool fresh, CancellationToken cancellationToken = default)
@@ -95,7 +106,7 @@ public sealed class ControllerService : IAsyncDisposable
         Interlocked.Exchange(ref _lastStatusTicks, _timeProvider.GetTimestamp());
         SetState(LinkState.Connected);
         var ct = cts.Token;
-        _sendLoop = Task.Run(() => SendLoopAsync(connection, ct));
+        _sendLoop = connection.SupportsDriveCommands ? Task.Run(() => SendLoopAsync(connection, ct)) : null;
         _recvLoop = Task.Run(() => ReceiveLoopAsync(connection, ct));
     }
 
@@ -259,9 +270,16 @@ public sealed class ControllerService : IAsyncDisposable
                     if (State == LinkState.Lost) SetState(LinkState.Connected);
                     StatusReceived?.Invoke(LastStatus.Value);
                 }
+                var previous = LastControllerTelemetry;
+                LastControllerTelemetry = new ControllerTelemetry(
+                    telemetry.BatteryPercent ?? previous?.BatteryPercent,
+                    telemetry.Errors ?? previous?.Errors,
+                    telemetry.Status ?? previous?.Status,
+                    telemetry.ActualLinearVelocity ?? previous?.ActualLinearVelocity,
+                    telemetry.LifterActualHeightMm ?? previous?.LifterActualHeightMm,
+                    telemetry.PlcConnected ?? previous?.PlcConnected);
                 if (telemetry.BatteryPercent is { } battery && telemetry.Errors is { } errors)
                 {
-                    LastControllerTelemetry = telemetry;
                     LastTelemetry = new AgvTelemetry(battery, (AgvErrors)errors);
                     TelemetryReceived?.Invoke(LastTelemetry.Value);
                 }

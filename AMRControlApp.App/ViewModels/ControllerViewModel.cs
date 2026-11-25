@@ -23,7 +23,18 @@ public partial class ControllerViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SpeedText))] private short _actualSpeed;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SpeedText))] private short _actualRotation;
 
-    public bool CanControl => LinkState == LinkState.Connected && !EStopActive;
+    public bool IsOpcUa => _service.ConnectionType == ControllerConnectionType.OpcUa;
+    public bool CanSendCommands => !IsOpcUa;
+    public string ProtocolText => IsOpcUa ? "OPC UA (read-only)" : "TCP";
+    public bool CanControl => _service.SupportsDriveCommands && LinkState == LinkState.Connected && !EStopActive;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(LinearVelocityText))] private float? _actualLinearVelocity;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(LifterHeightText))] private float? _lifterActualHeightMm;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(PlcConnectedText))] private bool? _plcConnected;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasConnectionError))] private string? _connectionErrorText;
+    public string LinearVelocityText => ActualLinearVelocity is { } value ? $"{value:0.###}" : "--";
+    public string LifterHeightText => LifterActualHeightMm is { } value ? $"{value:0.###} mm" : "--";
+    public string PlcConnectedText => PlcConnected is { } value ? (value ? "Yes" : "No") : "--";
+    public bool HasConnectionError => !string.IsNullOrEmpty(ConnectionErrorText);
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(BatteryProgress), nameof(BatteryText), nameof(BatteryLow))]
     private double _batteryPercent;
@@ -43,7 +54,7 @@ public partial class ControllerViewModel : ObservableObject
     {
         LinkState.Connected => "Connected",
         LinkState.Connecting => "Connecting...",
-        LinkState.Lost => "Link lost - AGV stopped",
+        LinkState.Lost => IsOpcUa ? "Link lost (read-only)" : "Link lost - AGV stopped",
         _ => "No connection"
     };
 
@@ -54,6 +65,7 @@ public partial class ControllerViewModel : ObservableObject
         _service.StateChanged += OnStateChanged;
         _service.ControllerTelemetryReceived += OnTelemetry;
         _service.ControllerIdentityReceived += OnIdentity;
+        _service.ConnectionError += OnConnectionError;
         if (service.LastControllerIdentity is { } id) Plate = id.Plate;
         if (service.LastControllerTelemetry is { } t) ApplyTelemetry(t);
     }
@@ -62,8 +74,13 @@ public partial class ControllerViewModel : ObservableObject
 
     private void OnTelemetry(ControllerTelemetry t) => MainThread.BeginInvokeOnMainThread(() => ApplyTelemetry(t));
 
+    private void OnConnectionError(Exception error) => MainThread.BeginInvokeOnMainThread(() => ConnectionErrorText = error.Message);
+
     private void ApplyTelemetry(ControllerTelemetry t)
     {
+        if (t.ActualLinearVelocity is { } velocity) ActualLinearVelocity = velocity;
+        if (t.LifterActualHeightMm is { } height) LifterActualHeightMm = height;
+        if (t.PlcConnected is { } connected) PlcConnected = connected;
         if (t.BatteryPercent is { } battery && t.Errors is not null)
         {
             HasTelemetry = true;
@@ -129,6 +146,7 @@ public partial class ControllerViewModel : ObservableObject
         _service.StateChanged -= OnStateChanged;
         _service.ControllerTelemetryReceived -= OnTelemetry;
         _service.ControllerIdentityReceived -= OnIdentity;
+        _service.ConnectionError -= OnConnectionError;
         _ = _service.DisconnectAsync();
     }
 }

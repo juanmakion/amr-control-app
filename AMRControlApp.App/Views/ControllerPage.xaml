@@ -23,6 +23,13 @@
         </Grid>
 
         <VerticalStackLayout Grid.Row="1" Spacing="6">
+            <Label Text="{Binding ProtocolText, StringFormat='Protocol: {0}'}" />
+            <VerticalStackLayout IsVisible="{Binding IsOpcUa}" Spacing="6">
+                <Label Text="{Binding LinearVelocityText, StringFormat='ActualLinearVelocity: {0}'}" />
+                <Label Text="{Binding LifterHeightText, StringFormat='LifterActualHeight: {0}'}" />
+                <Label Text="{Binding PlcConnectedText, StringFormat='PLC Connected: {0}'}" />
+            </VerticalStackLayout>
+            <Label Text="{Binding ConnectionErrorText}" TextColor="Red" IsVisible="{Binding HasConnectionError}" />
             <Label Text="{Binding PlateText, StringFormat='AGV plate: {0}'}" FontAttributes="Bold" />
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                 <Label Grid.Column="0" Text="Battery" VerticalOptions="Center" />
@@ -42,8 +49,8 @@
         <controls:JoystickView x:Name="Joystick" Grid.Row="2" IsActive="{Binding CanControl}" HorizontalOptions="Fill" VerticalOptions="Fill" MinimumHeightRequest="200" Moved="OnJoystickMoved" />
 
         <Grid Grid.Row="3" ColumnDefinitions="2*,*,*" ColumnSpacing="10">
-            <Button Grid.Column="0" Text="E-STOP" Command="{Binding EStopCommand}" BackgroundColor="#1E9E4A" TextColor="White" FontAttributes="Bold" FontSize="22" HeightRequest="72" />
-            <Button Grid.Column="1" Text="RESET" Command="{Binding ResetCommand}" HeightRequest="72" />
+            <Button Grid.Column="0" Text="E-STOP" Command="{Binding EStopCommand}" IsEnabled="{Binding CanSendCommands}" BackgroundColor="#1E9E4A" TextColor="White" FontAttributes="Bold" FontSize="22" HeightRequest="72" />
+            <Button Grid.Column="1" Text="RESET" Command="{Binding ResetCommand}" IsEnabled="{Binding CanSendCommands}" HeightRequest="72" />
             <Button Grid.Column="2" Text="DISCONNECT" Command="{Binding DisconnectCommand}" HeightRequest="72" />
         </Grid>
     </Grid>

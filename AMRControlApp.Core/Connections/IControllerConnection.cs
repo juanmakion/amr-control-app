@@ -4,6 +4,7 @@ public interface IControllerConnection : IAsyncDisposable
 {
     ControllerConnectionState State { get; }
     bool IsConnected { get; }
+    bool SupportsDriveCommands => true;
     event Action<ControllerConnectionState>? StateChanged;
 
     Task ConnectAsync(CancellationToken cancellationToken = default);

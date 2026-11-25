@@ -1,6 +1,7 @@
 using System.Text.Json;
 using KionController.Core.Connections;
 using KionController.Core.Connections.Tcp;
+using KionController.Core.Connections.OpcUa;
 using KionController.Core.Services;
 
 namespace KionController.Core.Tests;
@@ -8,13 +9,55 @@ namespace KionController.Core.Tests;
 public class ConnectionSettingsTests
 {
     [Fact]
-    public async Task Factory_creates_tcp_and_reports_opc_ua_is_not_available()
+    public async Task Factory_creates_tcp_and_opc_ua_connections()
     {
         var factory = new ControllerConnectionFactory();
         await using var tcp = factory.Create(new ConnectionSettings("host"));
         Assert.IsType<TcpControllerConnection>(tcp);
-        var exception = Assert.Throws<NotSupportedException>(() => factory.Create(new ConnectionSettings("host") { Type = ControllerConnectionType.OpcUa }));
-        Assert.Equal("OPC UA connection is not implemented yet.", exception.Message);
+        await using var opcUa = factory.Create(new ConnectionSettings("host") { Type = ControllerConnectionType.OpcUa });
+        Assert.IsType<OpcUaControllerConnection>(opcUa);
+        Assert.False(opcUa.SupportsDriveCommands);
+    }
+
+    [Fact]
+    public void Tcp_telemetry_has_no_opc_ua_values()
+    {
+        var telemetry = new ControllerTelemetry(72.5, ControllerErrors.LowBattery);
+        Assert.Equal(72.5, telemetry.BatteryPercent);
+        Assert.Equal(ControllerErrors.LowBattery, telemetry.Errors);
+        Assert.Null(telemetry.LifterActualHeightMm);
+        Assert.Null(telemetry.ActualLinearVelocity);
+        Assert.Null(telemetry.PlcConnected);
+    }
+
+    [Fact]
+    public void Opc_ua_password_is_not_serialized_saved_or_printed()
+    {
+        const string secret = "temporary-test-secret";
+        var settings = new ConnectionSettings(string.Empty)
+        {
+            Type = ControllerConnectionType.OpcUa,
+            OpcUaPassword = secret,
+            OpcUaUsername = "operator"
+        };
+        var json = JsonSerializer.Serialize(settings);
+        Assert.DoesNotContain(secret, json);
+        Assert.DoesNotContain("OpcUaPassword", json);
+        Assert.DoesNotContain(secret, settings.ToString());
+        var roundTrip = JsonSerializer.Deserialize<ConnectionSettings>(json);
+        Assert.NotNull(roundTrip);
+        Assert.Null(roundTrip.OpcUaPassword);
+        Assert.Equal("operator", roundTrip.OpcUaUsername);
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "[]");
+            var store = new KnownAgvStore(path);
+            store.Add(settings);
+            Assert.DoesNotContain(secret, File.ReadAllText(path));
+            Assert.Null(Assert.Single(store.Load()).OpcUaPassword);
+        }
+        finally { File.Delete(path); }
     }
 
     [Fact]

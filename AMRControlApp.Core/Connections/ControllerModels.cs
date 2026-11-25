@@ -29,10 +29,20 @@ public abstract record ControllerUpdate;
 
 /// <summary>
 /// A partial update leaves fields that were not reported null. Status is an independent
-/// heartbeat: battery-only updates do not imply a status heartbeat.
+/// TCP heartbeat: battery-only updates do not imply a status heartbeat. ActualLinearVelocity
+/// retains the OPC UA server value without TCP scaling; lifter height is in millimeters.
+/// PlcConnected is a reported PLC flag, not the client session state.
 /// </summary>
-public record ControllerTelemetry(double? BatteryPercent = null, ControllerErrors? Errors = null, ControllerStatus? Status = null) : ControllerUpdate
+public record ControllerTelemetry(double? BatteryPercent = null, ControllerErrors? Errors = null, ControllerStatus? Status = null,
+    float? ActualLinearVelocity = null, float? LifterActualHeightMm = null, bool? PlcConnected = null) : ControllerUpdate
 {
+    public void Deconstruct(out double? batteryPercent, out ControllerErrors? errors, out ControllerStatus? status)
+    {
+        batteryPercent = BatteryPercent;
+        errors = Errors;
+        status = Status;
+    }
+
     public static string Describe(ControllerErrors error) => error switch
     {
         ControllerErrors.SafetyCircuitOpen => "Safety circuit open",

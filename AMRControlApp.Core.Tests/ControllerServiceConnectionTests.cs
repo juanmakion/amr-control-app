@@ -127,6 +127,34 @@ public class ControllerServiceConnectionTests
         Assert.Equal(2, factory.Created);
     }
 
+    [Fact]
+    public async Task Read_only_session_has_no_drive_timer_watchdog_or_automatic_reconnect()
+    {
+        var clock = new ManualTimeProvider();
+        var connection = new FakeConnection { SupportsDriveCommands = false };
+        var factory = new FakeFactory(connection);
+        await using var service = new ControllerService(factory, clock);
+        await service.ConnectAsync(new ConnectionSettings(string.Empty) { Type = ControllerConnectionType.OpcUa });
+        Assert.False(service.SupportsDriveCommands);
+        Assert.Equal(ControllerConnectionType.OpcUa, service.ConnectionType);
+        Assert.Equal(0, clock.ActiveTimerCount);
+        var received = new TaskCompletionSource<ControllerTelemetry>(TaskCreationOptions.RunContinuationsAsynchronously);
+        service.ControllerTelemetryReceived += telemetry => received.TrySetResult(telemetry);
+        var expected = new ControllerTelemetry(ActualLinearVelocity: 1.25f, LifterActualHeightMm: 120, PlcConnected: false);
+        connection.Publish(expected);
+        Assert.Equal(expected, await received.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(expected, service.LastControllerTelemetry);
+        Assert.Null(service.LastStatus);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        Assert.Equal(LinkState.Connected, service.State);
+        var lost = WaitForState(service, LinkState.Lost);
+        connection.Lose();
+        await lost;
+        clock.Advance(TimeSpan.FromSeconds(30));
+        Assert.Equal(1, factory.Created);
+        Assert.Equal(0, clock.ActiveTimerCount);
+    }
+
     private static async Task WaitForState(ControllerService service, LinkState target)
     {
         if (service.State == target) return;
@@ -153,6 +181,7 @@ public class ControllerServiceConnectionTests
         private readonly Channel<DriveCommand> _commands = Channel.CreateUnbounded<DriveCommand>();
         public ControllerConnectionState State { get; private set; }
         public bool IsConnected => State == ControllerConnectionState.Connected;
+        public bool SupportsDriveCommands { get; init; } = true;
         public event Action<ControllerConnectionState>? StateChanged;
         public Task ConnectAsync(CancellationToken cancellationToken = default)
         {
@@ -181,6 +210,7 @@ public class ControllerServiceConnectionTests
         private readonly List<ManualTimer> _timers = [];
         private TaskCompletionSource _changed = NewSignal();
         private long _ticks;
+        public int ActiveTimerCount { get { lock (_gate) return _timers.Count; } }
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override long GetTimestamp() { lock (_gate) return _ticks; }
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch + TimeSpan.FromTicks(GetTimestamp());
