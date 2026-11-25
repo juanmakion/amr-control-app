@@ -9,8 +9,10 @@ namespace KionController.Core.Connections.OpcUa;
 internal interface IOpcUaSession : IAsyncDisposable
 {
     NamespaceTable NamespaceUris { get; }
+    event Action? Lost;
     Task<IReadOnlyList<ReferenceDescription>> BrowseAsync(NodeId node, CancellationToken token);
     Task<IReadOnlyList<DataValue>> ReadAsync(OpcUaNodeSet nodes, CancellationToken token);
+    Task<IOpcUaSubscription> SubscribeAsync(OpcUaNodeSet nodes, ConnectionSettings settings, Action<OpcUaField, DataValue> changed, CancellationToken token);
 }
 
 internal sealed record OpcUaNodeSet(NodeId Connected, NodeId ActualLinearVelocity, NodeId LifterActualHeight);
@@ -54,6 +56,18 @@ internal static class OpcUaMapping
             LifterActualHeightMm: Float(values[2].WrappedValue.AsBoxedObject(), names[2]), PlcConnected: connected);
     }
 
+    internal static ControllerTelemetry Apply(ControllerTelemetry snapshot, OpcUaField field, DataValue value)
+    {
+        if (!StatusCode.IsGood(value.StatusCode)) throw new InvalidDataException($"OPC UA node '{field}' has non-good status.");
+        if (field == OpcUaField.Connected)
+        {
+            if (!value.WrappedValue.TryGetValue(out bool connected)) throw new InvalidDataException("OPC UA node 'Connected' must be a Boolean.");
+            return snapshot with { PlcConnected = connected };
+        }
+        var number = Float(value.WrappedValue.AsBoxedObject(), field.ToString());
+        return field == OpcUaField.ActualLinearVelocity ? snapshot with { ActualLinearVelocity = number } : snapshot with { LifterActualHeightMm = number };
+    }
+
     private static float Float(object? value, string name)
     {
         double number = value switch
@@ -72,8 +86,39 @@ internal sealed class SdkOpcUaSession : IOpcUaSession
 {
     private readonly ISession _session;
     private readonly byte[]? _passwordBytes;
-    private SdkOpcUaSession(ISession session, byte[]? passwordBytes) { _session = session; _passwordBytes = passwordBytes; }
+    private readonly object _healthSync = new();
+    private Action? _lost;
+    private bool _healthLost, _closed;
+    internal SdkOpcUaSession(ISession session, byte[]? passwordBytes)
+    {
+        _session = session; _passwordBytes = passwordBytes;
+        _session.KeepAlive += OnKeepAlive;
+    }
     public NamespaceTable NamespaceUris => _session.NamespaceUris;
+    public event Action? Lost
+    {
+        add
+        {
+            bool lost;
+            lock (_healthSync) { _lost += value; lost = _healthLost && !_closed; }
+            if (lost) value?.Invoke();
+        }
+        remove { lock (_healthSync) _lost -= value; }
+    }
+
+    private void OnKeepAlive(ISession session, KeepAliveEventArgs e)
+    {
+        if (!ServiceResult.IsBad(e.Status)) return;
+        Action? lost;
+        lock (_healthSync)
+        {
+            if (_closed || _healthLost) return;
+            _healthLost = true;
+            lost = _lost;
+        }
+        try { lost?.Invoke(); }
+        catch { System.Diagnostics.Trace.TraceWarning("OPC UA keepalive callback failed."); }
+    }
 
     internal static ApplicationConfiguration CreateConfiguration(ITelemetryContext telemetry, int milliseconds, bool allowUntrustedDevelopmentCertificate = false)
     {
@@ -155,8 +200,14 @@ internal sealed class SdkOpcUaSession : IOpcUaSession
         return (DataValue[]?)result.Results ?? [];
     }
 
+    public Task<IOpcUaSubscription> SubscribeAsync(OpcUaNodeSet nodes, ConnectionSettings settings,
+        Action<OpcUaField, DataValue> changed, CancellationToken token) =>
+        SdkOpcUaSubscription.CreateAsync(_session, nodes, settings, changed, token);
+
     public async ValueTask DisposeAsync()
     {
+        lock (_healthSync) { _closed = true; _lost = null; }
+        _session.KeepAlive -= OnKeepAlive;
         try { await _session.CloseAsync(1000, true, CancellationToken.None); }
         finally
         {

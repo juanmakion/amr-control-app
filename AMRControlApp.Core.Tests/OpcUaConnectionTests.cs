@@ -2,6 +2,8 @@ using KionController.Core.Connections;
 using KionController.Core.Connections.OpcUa;
 using KionController.Core.Services;
 using Opc.Ua;
+using Opc.Ua.Client;
+using System.Reflection;
 
 namespace KionController.Core.Tests;
 
@@ -130,83 +132,236 @@ public class OpcUaConnectionTests
     }
 
     [Fact]
-    public async Task Resolves_names_from_session_and_reads_cached_then_polled_values()
+    public async Task Subscription_reads_initial_once_and_merges_each_field()
     {
         var fake = new FakeSession();
-        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
+        var settings = Settings() with { OpcUaSamplingInterval = TimeSpan.FromMilliseconds(37), OpcUaQueueSize = 4, OpcUaDiscardOldest = false };
+        await using var connection = new OpcUaControllerConnection(settings, (_, _) => Task.FromResult<IOpcUaSession>(fake));
         await connection.ConnectAsync();
-        Assert.Equal(1, fake.Reads);
+        Assert.Equal(settings, fake.SubscriptionSettings);
+        Assert.Equal(new NodeId("node-Connected", 2), fake.SubscribedNodes!.Connected);
+        Assert.Equal(new NodeId("node-ActualLinearVelocity", 2), fake.SubscribedNodes.ActualLinearVelocity);
+        Assert.Equal(new NodeId("node-LifterActualHeight", 2), fake.SubscribedNodes.LifterActualHeight);
         var first = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
-        Assert.True(first.PlcConnected);
-        Assert.Equal(3.5f, first.ActualLinearVelocity);
-        Assert.Equal(4.5f, first.LifterActualHeightMm);
+        Assert.Equal((true, 3.5f, 4.5f), (first.PlcConnected, first.ActualLinearVelocity, first.LifterActualHeightMm));
+        fake.Change(OpcUaField.Connected, Value(false));
+        var second = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal((false, 3.5f, 4.5f), (second.PlcConnected, second.ActualLinearVelocity, second.LifterActualHeightMm));
+        fake.Change(OpcUaField.ActualLinearVelocity, Value(7f));
+        var third = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal((false, 7f, 4.5f), (third.PlcConnected, third.ActualLinearVelocity, third.LifterActualHeightMm));
+        fake.Change(OpcUaField.LifterActualHeight, Value(9f));
+        var fourth = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal((false, 7f, 9f), (fourth.PlcConnected, fourth.ActualLinearVelocity, fourth.LifterActualHeightMm));
         Assert.Equal(1, fake.Reads);
-        await connection.ReceiveAsync();
-        Assert.Equal(2, fake.Reads);
-        Assert.Equal(new NodeId("node-Connected", 2), fake.LastNodes!.Connected);
     }
 
     [Fact]
-    public async Task Unsupported_send_and_idempotent_disconnect()
+    public void Sdk_items_use_resolved_nodes_and_configured_monitoring_parameters()
+    {
+        var settings = Settings() with { OpcUaSamplingInterval = TimeSpan.FromMilliseconds(37), OpcUaQueueSize = 4, OpcUaDiscardOldest = false };
+        using var template = new Subscription(DefaultTelemetry.Create(_ => { }), new SubscriptionOptions());
+        using var subscription = SdkOpcUaSubscription.CreateSubscription(template, settings);
+        Assert.Equal(1, subscription.PublishingInterval);
+        var nodes = new OpcUaNodeSet(new NodeId("a", 2), new NodeId("b", 2), new NodeId("c", 2));
+        var items = SdkOpcUaSubscription.CreateItems(subscription, nodes, settings);
+        Assert.Equal(new[] { nodes.Connected, nodes.ActualLinearVelocity, nodes.LifterActualHeight }, items.Select(x => x.StartNodeId));
+        Assert.Equal(new[] { OpcUaField.Connected, OpcUaField.ActualLinearVelocity, OpcUaField.LifterActualHeight }, items.Select(x => (OpcUaField)x.Handle!));
+        Assert.All(items, item => { Assert.Equal(Attributes.Value, item.AttributeId); Assert.Equal(37, item.SamplingInterval); Assert.Equal(4u, item.QueueSize); Assert.False(item.DiscardOldest); });
+    }
+
+    [Fact]
+    public async Task Invalid_changes_are_ignored_and_latest_snapshot_is_bounded()
     {
         var fake = new FakeSession();
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
-        Assert.False(connection.SupportsDriveCommands);
-        var error = await Assert.ThrowsAsync<NotSupportedException>(() => connection.SendCommandAsync(default));
-        Assert.Equal("OPC UA drive commands are not implemented yet.", error.Message);
         await connection.ConnectAsync();
-        await connection.DisconnectAsync();
-        await connection.DisconnectAsync();
-        Assert.Equal(1, fake.Disposed);
-        Assert.Equal(ControllerConnectionState.Disconnected, connection.State);
+        await connection.ReceiveAsync();
+        fake.Change(OpcUaField.Connected, Value("bad"));
+        fake.Change(OpcUaField.ActualLinearVelocity, Value(88f).WithStatus(StatusCodes.Bad));
+        fake.Change(OpcUaField.LifterActualHeight, Value(6f));
+        fake.Change(OpcUaField.LifterActualHeight, Value(7f));
+        var latest = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal((true, 3.5f, 7f), (latest.PlcConnected, latest.ActualLinearVelocity, latest.LifterActualHeightMm));
     }
 
     [Fact]
-    public async Task Disconnect_cancels_active_receive_and_prevents_late_failure_state()
+    public async Task Initial_read_precedes_buffered_changes_even_during_initialization()
+    {
+        var fake = new FakeSession { BlockReads = true, ReleaseRead = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        fake.OnSubscribe = () => fake.Change(OpcUaField.Connected, Value(false));
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
+        var connect = connection.ConnectAsync();
+        await fake.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        fake.Change(OpcUaField.ActualLinearVelocity, Value(8f));
+        fake.Change(OpcUaField.Connected, Value(true));
+        fake.Change(OpcUaField.Connected, Value("invalid"));
+        fake.ReleaseRead.SetResult();
+        await connect;
+        var first = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        var next = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal((true, 3.5f, 4.5f), (first.PlcConnected, first.ActualLinearVelocity, first.LifterActualHeightMm));
+        Assert.Equal((true, 8f, 4.5f), (next.PlcConnected, next.ActualLinearVelocity, next.LifterActualHeightMm));
+    }
+
+    [Fact]
+    public async Task Unsupported_send_and_idempotent_disconnect_with_late_callbacks()
     {
         var fake = new FakeSession();
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
         var states = new List<ControllerConnectionState>();
         connection.StateChanged += states.Add;
+        Assert.False(connection.SupportsDriveCommands);
+        await Assert.ThrowsAsync<NotSupportedException>(() => connection.SendCommandAsync(default));
         await connection.ConnectAsync();
         await connection.ReceiveAsync();
-        fake.BlockReads = true;
-        var read = connection.ReceiveAsync();
-        await fake.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        var receive = connection.ReceiveAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => connection.ReceiveAsync());
         await connection.DisconnectAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => receive);
+        fake.Change(OpcUaField.Connected, Value(false));
+        fake.Lose();
+        await connection.DisconnectAsync();
+        Assert.Equal(new[] { "subscription", "session" }, fake.DisposalOrder);
         Assert.Equal(ControllerConnectionState.Disconnected, connection.State);
-        Assert.Equal(1, fake.Disposed);
         Assert.DoesNotContain(ControllerConnectionState.Lost, states);
     }
 
     [Fact]
-    public async Task Read_timeout_marks_lost_and_rejects_a_second_receiver()
+    public async Task Healthy_subscription_has_no_data_change_timeout()
     {
         var fake = new FakeSession();
-        await using var connection = new OpcUaControllerConnection(Settings() with { OpcUaConnectionTimeout = TimeSpan.FromMilliseconds(100) }, (_, _) => Task.FromResult<IOpcUaSession>(fake));
+        await using var connection = new OpcUaControllerConnection(Settings() with { OpcUaConnectionTimeout = TimeSpan.FromMilliseconds(30) }, (_, _) => Task.FromResult<IOpcUaSession>(fake));
         await connection.ConnectAsync();
         await connection.ReceiveAsync();
-        fake.BlockReads = true;
-        var read = connection.ReceiveAsync();
-        await fake.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => connection.ReceiveAsync());
-        await Assert.ThrowsAsync<TimeoutException>(() => read);
-        Assert.Equal(ControllerConnectionState.Lost, connection.State);
+        using var cancel = new CancellationTokenSource();
+        var receive = connection.ReceiveAsync(cancel.Token);
+        await Task.Delay(100);
+        Assert.False(receive.IsCompleted);
+        Assert.Equal(ControllerConnectionState.Connected, connection.State);
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => receive);
+        Assert.Equal(ControllerConnectionState.Connected, connection.State);
+        Assert.Equal(1, fake.Reads);
     }
 
     [Fact]
-    public async Task Read_failure_marks_lost_and_disconnect_disposes()
+    public async Task Bad_keepalive_marks_lost_and_wakes_receive()
     {
         var fake = new FakeSession();
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
         await connection.ConnectAsync();
         await connection.ReceiveAsync();
-        fake.FailReads = true;
-        await Assert.ThrowsAsync<IOException>(() => connection.ReceiveAsync());
+        var receive = connection.ReceiveAsync();
+        fake.Lose();
+        await Assert.ThrowsAsync<IOException>(() => receive);
         Assert.Equal(ControllerConnectionState.Lost, connection.State);
+    }
+
+    [Fact]
+    public async Task Keepalive_loss_during_initial_read_aborts_connection()
+    {
+        var fake = new FakeSession { BlockReads = true };
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
+        var connect = connection.ConnectAsync();
+        await fake.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        fake.Lose();
+        await Assert.ThrowsAsync<IOException>(() => connect);
+        Assert.Equal(ControllerConnectionState.Lost, connection.State);
+        Assert.Equal(new[] { "subscription", "session" }, fake.DisposalOrder);
+        fake.Lose();
+        Assert.Equal(ControllerConnectionState.Lost, connection.State);
+    }
+
+    [Fact]
+    public async Task Old_session_callbacks_cannot_affect_new_connection()
+    {
+        var old = new FakeSession();
+        var current = new FakeSession();
+        var sessions = new Queue<FakeSession>([old, current]);
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(sessions.Dequeue()));
+        await connection.ConnectAsync();
         await connection.DisconnectAsync();
+        await connection.ConnectAsync();
+        await connection.ReceiveAsync();
+        old.Change(OpcUaField.Connected, Value(false));
+        old.Lose();
+        current.Change(OpcUaField.LifterActualHeight, Value(7f));
+        var update = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal((true, 3.5f, 7f), (update.PlcConnected, update.ActualLinearVelocity, update.LifterActualHeightMm));
+        Assert.Equal(ControllerConnectionState.Connected, connection.State);
+    }
+
+    [Fact]
+    public async Task Loss_during_subscription_creation_aborts_initialization()
+    {
+        var fake = new FakeSession();
+        fake.OnSubscribe = fake.Lose;
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
+        await Assert.ThrowsAsync<IOException>(() => connection.ConnectAsync());
+        Assert.Equal(ControllerConnectionState.Lost, connection.State);
+        Assert.Equal(new[] { "subscription", "session" }, fake.DisposalOrder);
+    }
+
+    [Fact]
+    public async Task Invalid_initial_value_aborts_and_disposes_subscription()
+    {
+        var fake = new FakeSession { InitialValues = Values("bad", 3.5f, 4.5f) };
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
+        await Assert.ThrowsAsync<InvalidDataException>(() => connection.ConnectAsync());
+        Assert.Equal(ControllerConnectionState.Faulted, connection.State);
+        Assert.Equal(new[] { "subscription", "session" }, fake.DisposalOrder);
+    }
+
+    [Fact]
+    public async Task Loss_during_browse_aborts_before_subscribing()
+    {
+        var fake = new FakeSession();
+        fake.OnBrowse = fake.Lose;
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
+        await Assert.ThrowsAsync<IOException>(() => connection.ConnectAsync());
+        Assert.Null(fake.SubscribedNodes);
+        Assert.Equal(ControllerConnectionState.Lost, connection.State);
         Assert.Equal(1, fake.Disposed);
+    }
+
+    [Fact]
+    public async Task Sdk_keepalive_forwards_bad_status_latches_loss_and_unsubscribes()
+    {
+        var session = DispatchProxy.Create<ISession, SdkSessionProxy>();
+        var proxy = (SdkSessionProxy)(object)session;
+        var wrapped = new SdkOpcUaSession(session, null);
+        var losses = 0;
+        wrapped.Lost += () => losses++;
+        proxy.Raise(session, StatusCodes.Good);
+        Assert.Equal(0, losses);
+        proxy.Raise(session, StatusCodes.BadCommunicationError);
+        proxy.Raise(session, StatusCodes.BadCommunicationError);
+        Assert.Equal(1, losses);
+        var lateLosses = 0;
+        wrapped.Lost += () => lateLosses++;
+        Assert.Equal(1, lateLosses);
+        await wrapped.DisposeAsync();
+        Assert.Null(proxy.KeepAlive);
+        Assert.True(proxy.Closed);
+    }
+
+    public class SdkSessionProxy : DispatchProxy
+    {
+        public KeepAliveEventHandler? KeepAlive;
+        public bool Closed;
+        public void Raise(ISession session, StatusCode status) => KeepAlive?.Invoke(session, new KeepAliveEventArgs(new ServiceResult(status), ServerState.Running, DateTime.UtcNow));
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            switch (method!.Name)
+            {
+                case "add_KeepAlive": KeepAlive += (KeepAliveEventHandler)args![0]!; return null;
+                case "remove_KeepAlive": KeepAlive -= (KeepAliveEventHandler)args![0]!; return null;
+                case "CloseAsync": Closed = true; return Task.FromResult(StatusCodes.Good);
+                case "Dispose": return null;
+                default: throw new NotSupportedException(method.Name);
+            }
+        }
     }
 
     [Fact]
@@ -260,11 +415,36 @@ public class OpcUaConnectionTests
         public int Disposed { get; private set; }
         public bool BlockReads { get; set; }
         public bool FailReads { get; set; }
+        public DataValue[] InitialValues { get; set; } = Values(true, 3.5f, 4.5f);
+        public TaskCompletionSource? ReleaseRead { get; set; }
+        public Action? OnSubscribe { get; set; }
+        public Action? OnBrowse { get; set; }
+        public Action<OpcUaField, DataValue>? Changed { get; private set; }
+        public event Action? Lost;
+        public Action? OldLost { get; private set; }
+        public OpcUaNodeSet? SubscribedNodes { get; private set; }
+        public ConnectionSettings? SubscriptionSettings { get; private set; }
+        public List<string> DisposalOrder { get; } = [];
+        public void Change(OpcUaField field, DataValue value) => Changed?.Invoke(field, value);
+        public void Lose() => (Lost ?? OldLost)?.Invoke();
+        public Task<IOpcUaSubscription> SubscribeAsync(OpcUaNodeSet nodes, ConnectionSettings settings, Action<OpcUaField, DataValue> changed, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            SubscribedNodes = nodes; SubscriptionSettings = settings; Changed = changed; OldLost = Lost;
+            OnSubscribe?.Invoke();
+            return Task.FromResult<IOpcUaSubscription>(new FakeSubscription(this));
+        }
+        private sealed class FakeSubscription(FakeSession owner) : IOpcUaSubscription
+        {
+            public ValueTask DisposeAsync() { owner.DisposalOrder.Add("subscription"); return ValueTask.CompletedTask; }
+        }
         public OpcUaNodeSet? LastNodes { get; private set; }
         public TaskCompletionSource ReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private static ReferenceDescription Reference(string name) => new() { BrowseName = new QualifiedName(name, 2), NodeId = new NodeId("node-" + name, 2) };
         public Task<IReadOnlyList<ReferenceDescription>> BrowseAsync(NodeId node, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
+            OnBrowse?.Invoke();
             token.ThrowIfCancellationRequested();
             return Task.FromResult<IReadOnlyList<ReferenceDescription>>(node == new NodeId("ServerInterfaces", 3) ? Root : Children);
         }
@@ -272,10 +452,10 @@ public class OpcUaConnectionTests
         {
             Reads++; LastNodes = nodes;
             if (FailReads) throw new IOException("read failure");
-            if (BlockReads) { ReadStarted.TrySetResult(); await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+            if (BlockReads) { ReadStarted.TrySetResult(); await (ReleaseRead?.Task ?? Task.Delay(Timeout.InfiniteTimeSpan, token)).WaitAsync(token); }
             token.ThrowIfCancellationRequested();
-            return Values(true, 3.5f, 4.5f);
+            return InitialValues;
         }
-        public ValueTask DisposeAsync() { Disposed++; return ValueTask.CompletedTask; }
+        public ValueTask DisposeAsync() { Disposed++; DisposalOrder.Add("session"); return ValueTask.CompletedTask; }
     }
 }

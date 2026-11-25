@@ -83,7 +83,11 @@ public partial class ConnectionViewModel : ObservableObject
                     OpcUaPassword = Password,
                     OpcUaAllowUnsecuredEndpoint = AllowUnsecuredEndpoint,
                     OpcUaPublishingInterval = SelectedKnown?.Type == ControllerConnectionType.OpcUa
-                        ? SelectedKnown.OpcUaPublishingInterval : TimeSpan.FromMilliseconds(500),
+                        ? SelectedKnown.OpcUaPublishingInterval : TimeSpan.FromMilliseconds(100),
+                    OpcUaSamplingInterval = SelectedKnown?.Type == ControllerConnectionType.OpcUa
+                        ? SelectedKnown.OpcUaSamplingInterval : TimeSpan.FromMilliseconds(50),
+                    OpcUaQueueSize = SelectedKnown?.Type == ControllerConnectionType.OpcUa ? SelectedKnown.OpcUaQueueSize : 1,
+                    OpcUaDiscardOldest = SelectedKnown?.Type != ControllerConnectionType.OpcUa || SelectedKnown.OpcUaDiscardOldest,
                     OpcUaConnectionTimeout = SelectedKnown?.Type == ControllerConnectionType.OpcUa
                         ? SelectedKnown.OpcUaConnectionTimeout : TimeSpan.FromSeconds(5),
                     OpcUaReconnectDelay = SelectedKnown?.Type == ControllerConnectionType.OpcUa

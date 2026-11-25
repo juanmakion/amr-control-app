@@ -74,6 +74,28 @@ public class ConnectionSettingsTests
     }
 
     [Fact]
+    public void Subscription_defaults_and_saved_configuration_are_preserved()
+    {
+        var defaults = new ConnectionSettings("host");
+        Assert.Equal(TimeSpan.FromMilliseconds(100), defaults.OpcUaPublishingInterval);
+        Assert.Equal(TimeSpan.FromMilliseconds(50), defaults.OpcUaSamplingInterval);
+        Assert.Equal(1u, defaults.OpcUaQueueSize);
+        Assert.True(defaults.OpcUaDiscardOldest);
+        var legacy = JsonSerializer.Deserialize<ConnectionSettings>("{\"Host\":\"host\",\"Type\":1,\"OpcUaPublishingInterval\":\"00:00:00.5000000\"}");
+        Assert.NotNull(legacy);
+        Assert.Equal(TimeSpan.FromMilliseconds(500), legacy.OpcUaPublishingInterval);
+        Assert.Equal(TimeSpan.FromMilliseconds(50), legacy.OpcUaSamplingInterval);
+        var saved = defaults with
+        {
+            OpcUaPublishingInterval = TimeSpan.FromMilliseconds(200),
+            OpcUaSamplingInterval = TimeSpan.FromMilliseconds(75),
+            OpcUaQueueSize = 3,
+            OpcUaDiscardOldest = false
+        };
+        Assert.Equal(saved, JsonSerializer.Deserialize<ConnectionSettings>(JsonSerializer.Serialize(saved)));
+    }
+
+    [Fact]
     public void Known_connections_are_deduplicated_by_transport_and_opc_endpoint()
     {
         var path = Path.GetTempFileName();

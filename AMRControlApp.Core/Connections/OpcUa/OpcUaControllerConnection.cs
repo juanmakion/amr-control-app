@@ -1,22 +1,36 @@
 using KionController.Core.Services;
+using Opc.Ua;
+using System.Diagnostics;
+using System.Threading.Channels;
 
 namespace KionController.Core.Connections.OpcUa;
 
-/// <summary>Read-only OPC UA polling; the caller owns the receive loop and reconnection.</summary>
+/// <summary>Read-only OPC UA subscription; the caller owns the receive loop and reconnection.</summary>
 public sealed class OpcUaControllerConnection : IControllerConnection
 {
+    private sealed class Epoch
+    {
+        internal readonly CancellationTokenSource Cancellation = new();
+        internal readonly Channel<ControllerTelemetry> Updates = Channel.CreateBounded<ControllerTelemetry>(new BoundedChannelOptions(1)
+        { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true, AllowSynchronousContinuations = false });
+        internal readonly Dictionary<OpcUaField, DataValue> Pending = [];
+        internal ControllerTelemetry? Snapshot, Initial;
+        internal IOpcUaSession? Session;
+        internal IOpcUaSubscription? Subscription;
+        internal Action? LostHandler;
+        internal Exception? Error;
+        internal bool Closed;
+    }
+
     private readonly ConnectionSettings _settings;
     private readonly Func<ConnectionSettings, CancellationToken, Task<IOpcUaSession>> _open;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private readonly object _sync = new();
-    private IOpcUaSession? _session;
-    private OpcUaNodeSet? _nodes;
-    private ControllerTelemetry? _initial;
-    private CancellationTokenSource? _sessionCts, _connectingCts;
+    private Epoch? _epoch;
+    private CancellationTokenSource? _connectingCts;
     private TaskCompletionSource? _receiveFinished;
     private ControllerConnectionState _state;
-    private bool _disposed;
-    private bool _disconnectRequested;
+    private bool _disposed, _disconnectRequested;
 
     public OpcUaControllerConnection(ConnectionSettings settings) : this(settings, SdkOpcUaSession.OpenAsync) { }
     internal OpcUaControllerConnection(ConnectionSettings settings, Func<ConnectionSettings, CancellationToken, Task<IOpcUaSession>> open)
@@ -46,8 +60,11 @@ public sealed class OpcUaControllerConnection : IControllerConnection
             !string.Equals(uri.Scheme, "opc.tcp", StringComparison.OrdinalIgnoreCase) ||
             string.IsNullOrEmpty(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo))
             throw new ArgumentException("OPC UA endpoint must be an absolute opc.tcp URL without user information.");
-        if (_settings.OpcUaPublishingInterval <= TimeSpan.Zero || _settings.OpcUaPublishingInterval.TotalMilliseconds > uint.MaxValue - 1)
+        if (_settings.OpcUaPublishingInterval <= TimeSpan.Zero || _settings.OpcUaPublishingInterval.TotalMilliseconds > int.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(_settings.OpcUaPublishingInterval));
+        if (_settings.OpcUaSamplingInterval < TimeSpan.Zero || _settings.OpcUaSamplingInterval.TotalMilliseconds > int.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(_settings.OpcUaSamplingInterval));
+        if (_settings.OpcUaQueueSize == 0) throw new ArgumentOutOfRangeException(nameof(_settings.OpcUaQueueSize));
         if (_settings.OpcUaConnectionTimeout <= TimeSpan.Zero || _settings.OpcUaConnectionTimeout.TotalMilliseconds > uint.MaxValue - 1)
             throw new ArgumentOutOfRangeException(nameof(_settings.OpcUaConnectionTimeout));
     }
@@ -64,46 +81,91 @@ public sealed class OpcUaControllerConnection : IControllerConnection
                 _disconnectRequested = false;
                 _connectingCts = timeout;
             }
-            IOpcUaSession? session = null;
+            Epoch? epoch = null;
             try
             {
                 await CloseAsync();
                 lock (_sync) { timeout.Token.ThrowIfCancellationRequested(); SetStateLocked(ControllerConnectionState.Connecting); }
                 ValidateSettings();
                 timeout.CancelAfter(_settings.OpcUaConnectionTimeout);
-                session = await _open(_settings, timeout.Token);
-                var nodes = await OpcUaMapping.ResolveAsync(session, timeout.Token);
-                var initial = OpcUaMapping.Convert(await session.ReadAsync(nodes, timeout.Token));
-                timeout.Token.ThrowIfCancellationRequested();
+                var session = await _open(_settings, timeout.Token);
+                epoch = new Epoch { Session = session };
+                lock (_sync) { timeout.Token.ThrowIfCancellationRequested(); _epoch = epoch; }
+                epoch.LostHandler = () => OnLost(epoch);
+                session.Lost += epoch.LostHandler;
+                using var initialization = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, epoch.Cancellation.Token);
+                initialization.Token.ThrowIfCancellationRequested();
+                var nodes = await OpcUaMapping.ResolveAsync(session, initialization.Token);
+                epoch.Subscription = await session.SubscribeAsync(nodes, _settings,
+                    (field, value) => OnChange(epoch, field, value), initialization.Token);
+                var initial = OpcUaMapping.Convert(await session.ReadAsync(nodes, initialization.Token));
                 lock (_sync)
                 {
-                    timeout.Token.ThrowIfCancellationRequested();
-                    _session = session; _nodes = nodes; _initial = initial;
-                    _sessionCts = new CancellationTokenSource();
-                    session = null;
+                    initialization.Token.ThrowIfCancellationRequested();
+                    if (epoch.Error is not null) throw epoch.Error;
+                    epoch.Initial = epoch.Snapshot = initial;
+                    foreach (var (field, value) in epoch.Pending) epoch.Snapshot = OpcUaMapping.Apply(epoch.Snapshot, field, value);
+                    if (epoch.Pending.Count != 0) epoch.Updates.Writer.TryWrite(epoch.Snapshot);
+                    epoch.Pending.Clear();
                     SetStateLocked(ControllerConnectionState.Connected);
                 }
             }
             catch (Exception ex)
             {
-                bool disconnected;
+                Exception? loss;
                 lock (_sync)
                 {
-                    disconnected = _disconnectRequested;
-                    SetStateLocked(ex is OperationCanceledException && (cancellationToken.IsCancellationRequested || disconnected)
-                        ? ControllerConnectionState.Disconnected : ControllerConnectionState.Faulted);
+                    loss = epoch?.Error;
+                    if (_disconnectRequested || cancellationToken.IsCancellationRequested) SetStateLocked(ControllerConnectionState.Disconnected);
+                    else if (loss is null) SetStateLocked(ControllerConnectionState.Faulted);
                 }
-                if (ex is OperationCanceledException && timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested && !disconnected)
+                if (epoch is not null) await CloseEpochAsync(epoch);
+                if (loss is not null && !_disconnectRequested && !cancellationToken.IsCancellationRequested) throw loss;
+                if (ex is OperationCanceledException && timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested && !_disconnectRequested)
                     throw new TimeoutException("OPC UA connection timed out.", ex);
                 throw;
             }
-            finally
-            {
-                lock (_sync) _connectingCts = null;
-                if (session is not null) await session.DisposeAsync();
-            }
+            finally { lock (_sync) _connectingCts = null; }
         }
         finally { _lifecycle.Release(); }
+    }
+
+    private void OnChange(Epoch epoch, OpcUaField field, DataValue value)
+    {
+        try
+        {
+            lock (_sync)
+            {
+                if (!ReferenceEquals(_epoch, epoch) || epoch.Closed || epoch.Error is not null || _disconnectRequested) return;
+                if (epoch.Snapshot is null)
+                {
+                    _ = OpcUaMapping.Apply(new ControllerTelemetry(), field, value);
+                    epoch.Pending[field] = value;
+                }
+                else
+                {
+                    epoch.Snapshot = OpcUaMapping.Apply(epoch.Snapshot, field, value);
+                    epoch.Updates.Writer.TryWrite(epoch.Snapshot);
+                }
+            }
+        }
+        catch (Exception) { Trace.TraceWarning($"Invalid OPC UA data change for {field}; retaining the last valid value."); }
+    }
+
+    private void OnLost(Epoch epoch)
+    {
+        try
+        {
+            lock (_sync)
+            {
+                if (!ReferenceEquals(_epoch, epoch) || epoch.Closed || epoch.Error is not null || _disconnectRequested) return;
+                epoch.Error = new IOException("OPC UA session keepalive failed.");
+                epoch.Updates.Writer.TryComplete(epoch.Error);
+                if (_state == ControllerConnectionState.Connecting) epoch.Cancellation.Cancel();
+                SetStateLocked(ControllerConnectionState.Lost);
+            }
+        }
+        catch { Trace.TraceWarning("OPC UA session health callback failed."); }
     }
 
     public Task SendCommandAsync(DriveCommand command, CancellationToken cancellationToken = default) =>
@@ -111,41 +173,35 @@ public sealed class OpcUaControllerConnection : IControllerConnection
 
     public async Task<ControllerUpdate?> ReceiveAsync(CancellationToken cancellationToken = default)
     {
-        IOpcUaSession session; OpcUaNodeSet nodes; CancellationTokenSource linked; TaskCompletionSource finished;
+        Epoch epoch; CancellationTokenSource linked; TaskCompletionSource finished;
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_receiveFinished is not null) throw new InvalidOperationException("Only one receiver may be active.");
-            if (_session is null || _nodes is null || _sessionCts is null || _state != ControllerConnectionState.Connected)
+            if (_epoch is null || _epoch.Closed || (_state != ControllerConnectionState.Connected && _state != ControllerConnectionState.Lost))
                 throw new InvalidOperationException("Not connected");
             cancellationToken.ThrowIfCancellationRequested();
-            session = _session; nodes = _nodes;
-            linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _sessionCts.Token);
+            epoch = _epoch;
+            linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, epoch.Cancellation.Token);
             _receiveFinished = finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
         try
         {
-            ControllerTelemetry? initial;
-            lock (_sync) { initial = _initial; _initial = null; }
-            if (initial is not null) { linked.Token.ThrowIfCancellationRequested(); return initial; }
-            await Task.Delay(_settings.OpcUaPublishingInterval, linked.Token);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(linked.Token);
-            timeout.CancelAfter(_settings.OpcUaConnectionTimeout);
+            lock (_sync)
+            {
+                linked.Token.ThrowIfCancellationRequested();
+                if (epoch.Initial is not null) { var initial = epoch.Initial; epoch.Initial = null; return initial; }
+            }
             try
             {
-                var update = OpcUaMapping.Convert(await session.ReadAsync(nodes, timeout.Token));
-                timeout.Token.ThrowIfCancellationRequested();
-                return update;
+                var update = await epoch.Updates.Reader.ReadAsync(linked.Token);
+                lock (_sync) { linked.Token.ThrowIfCancellationRequested(); return update; }
             }
-            catch (OperationCanceledException ex) when (timeout.IsCancellationRequested && !linked.IsCancellationRequested)
-            { throw new TimeoutException("OPC UA read timed out.", ex); }
-        }
-        catch (OperationCanceledException) when (linked.IsCancellationRequested) { throw; }
-        catch
-        {
-            lock (_sync) if (ReferenceEquals(_session, session) && _state == ControllerConnectionState.Connected)
-                SetStateLocked(ControllerConnectionState.Lost);
-            throw;
+            catch (ChannelClosedException ex) when (ex.InnerException is not null)
+            {
+                linked.Token.ThrowIfCancellationRequested();
+                throw ex.InnerException;
+            }
         }
         finally
         {
@@ -157,7 +213,7 @@ public sealed class OpcUaControllerConnection : IControllerConnection
     public async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        lock (_sync) { _disconnectRequested = true; _connectingCts?.Cancel(); _sessionCts?.Cancel(); }
+        lock (_sync) { _disconnectRequested = true; _connectingCts?.Cancel(); _epoch?.Cancellation.Cancel(); }
         await _lifecycle.WaitAsync();
         try { await CloseAsync(); }
         finally { _lifecycle.Release(); }
@@ -165,21 +221,35 @@ public sealed class OpcUaControllerConnection : IControllerConnection
 
     private async Task CloseAsync()
     {
-        IOpcUaSession? session; CancellationTokenSource? cts; Task? receiving;
+        Epoch? epoch;
+        lock (_sync) { epoch = _epoch; if (epoch is not null) epoch.Closed = true; SetStateLocked(ControllerConnectionState.Disconnected); }
+        if (epoch is not null) await CloseEpochAsync(epoch);
+    }
+
+    private async Task CloseEpochAsync(Epoch epoch)
+    {
+        Task? receiving;
         lock (_sync)
         {
-            session = _session; _session = null; _nodes = null; _initial = null;
-            cts = _sessionCts; _sessionCts = null; cts?.Cancel();
+            if (ReferenceEquals(_epoch, epoch)) _epoch = null;
+            epoch.Closed = true;
+            epoch.Cancellation.Cancel();
+            epoch.Updates.Writer.TryComplete();
             receiving = _receiveFinished?.Task;
-            SetStateLocked(ControllerConnectionState.Disconnected);
         }
-        try { if (receiving is not null) await receiving; if (session is not null) await session.DisposeAsync(); }
-        finally { cts?.Dispose(); }
+        try
+        {
+            if (receiving is not null) await receiving;
+            if (epoch.Session is not null && epoch.LostHandler is not null) epoch.Session.Lost -= epoch.LostHandler;
+            try { if (epoch.Subscription is not null) await epoch.Subscription.DisposeAsync(); }
+            finally { if (epoch.Session is not null) await epoch.Session.DisposeAsync(); }
+        }
+        finally { epoch.Cancellation.Dispose(); }
     }
 
     public async ValueTask DisposeAsync()
     {
-        lock (_sync) { _disconnectRequested = true; _connectingCts?.Cancel(); _sessionCts?.Cancel(); }
+        lock (_sync) { _disconnectRequested = true; _connectingCts?.Cancel(); _epoch?.Cancellation.Cancel(); }
         await _lifecycle.WaitAsync();
         try { lock (_sync) { if (_disposed) return; _disposed = true; } await CloseAsync(); }
         finally { _lifecycle.Release(); }

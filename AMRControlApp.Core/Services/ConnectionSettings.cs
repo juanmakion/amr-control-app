@@ -20,8 +20,11 @@ public sealed record ConnectionSettings(
     [System.Text.Json.Serialization.JsonIgnore]
     public string? OpcUaPassword { get; init; }
 
-    /// <summary>OPC UA read polling interval; no subscriptions are created in this iteration.</summary>
-    public TimeSpan OpcUaPublishingInterval { get; init; } = TimeSpan.FromMilliseconds(500);
+    /// <summary>Requested OPC UA subscription publishing interval.</summary>
+    public TimeSpan OpcUaPublishingInterval { get; init; } = TimeSpan.FromMilliseconds(100);
+    public TimeSpan OpcUaSamplingInterval { get; init; } = TimeSpan.FromMilliseconds(50);
+    public uint OpcUaQueueSize { get; init; } = 1;
+    public bool OpcUaDiscardOldest { get; init; } = true;
 
     /// <summary>Delay before an OPC UA reconnect attempt; defaults to one second.</summary>
     public TimeSpan OpcUaReconnectDelay { get; init; } = TimeSpan.FromSeconds(1);
