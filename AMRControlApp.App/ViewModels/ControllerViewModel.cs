@@ -10,7 +10,7 @@ public partial class ControllerViewModel : ObservableObject
     private readonly ControllerService _service;
     private double _x, _y;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(LinkText), nameof(LinearVelocityText), nameof(LifterHeightText), nameof(PlcConnectedText))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(LinkText), nameof(LinearVelocityText), nameof(LifterHeightText), nameof(PlcConnectedText), nameof(RemoteStatusText), nameof(CanRequestControl), nameof(CanReleaseControl))]
     private LinkState _linkState;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl))]
@@ -25,8 +25,17 @@ public partial class ControllerViewModel : ObservableObject
 
     public bool IsOpcUa => _service.ConnectionType == ControllerConnectionType.OpcUa;
     public bool CanSendCommands => !IsOpcUa;
-    public string ProtocolText => IsOpcUa ? "OPC UA (read-only)" : "TCP";
+    public string ProtocolText => IsOpcUa ? "OPC UA (ownership only)" : "TCP";
     public bool CanControl => _service.SupportsDriveCommands && LinkState == LinkState.Connected && !EStopActive;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteStatusText), nameof(CanRequestControl))]
+    private ControllerRemoteControlState? _remoteStatus;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRequestControl), nameof(CanReleaseControl))]
+    private bool _ownershipBusy;
+    public bool CanRequestControl => IsOpcUa && LinkState == LinkState.Connected && !OwnershipBusy && RemoteStatus?.ACACommunicationOk == true;
+    public bool CanReleaseControl => IsOpcUa && LinkState == LinkState.Connected && !OwnershipBusy;
+    public string RemoteStatusText => RemoteStatus is not { } status ? "PLC ownership status unavailable" :
+        $"PLC ownership status{StaleSuffix}\nControlOwner: {status.ControlOwner}\nACAControlAccepted: {YesNo(status.ACAControlAccepted)}\nACAControlActive: {YesNo(status.ACAControlActive)}\nACACommunicationOk: {YesNo(status.ACACommunicationOk)}\nRemoteDriveEnabled: {YesNo(status.RemoteDriveEnabled)}\nSafetyOk: {YesNo(status.SafetyOk)}\nOperatingMode: {status.OperatingMode}\nRemoteFault: {YesNo(status.RemoteFault)}";
+    private static string YesNo(bool value) => value ? "Yes" : "No";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(LinearVelocityText))] private float? _actualLinearVelocity;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(LifterHeightText))] private float? _lifterActualHeightMm;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(PlcConnectedText))] private bool? _plcConnected;
@@ -85,6 +94,7 @@ public partial class ControllerViewModel : ObservableObject
         if (t.ActualLinearVelocity is { } velocity) ActualLinearVelocity = velocity;
         if (t.LifterActualHeightMm is { } height) LifterActualHeightMm = height;
         if (t.PlcConnected is { } connected) PlcConnected = connected;
+        if (t.RemoteControl is { } remote) RemoteStatus = remote;
         if (t.BatteryPercent is { } battery && t.Errors is not null)
         {
             HasTelemetry = true;
@@ -105,7 +115,11 @@ public partial class ControllerViewModel : ObservableObject
         MainThread.BeginInvokeOnMainThread(() =>
         {
             LinkState = s;
-            if (IsOpcUa && s == LinkState.Connected) ConnectionErrorText = null;
+            if (IsOpcUa && s == LinkState.Connected)
+            {
+                RemoteStatus = _service.GetRemoteControlStatus();
+                ConnectionErrorText = null;
+            }
             if (s != LinkState.Connected) ResetJoystick();
         });
 
@@ -129,6 +143,28 @@ public partial class ControllerViewModel : ObservableObject
         if (!CanControl) { _service.SetMove(0, 0); return; }
         var k = SpeedLimit / 100.0 * 1000.0;
         _service.SetMove((short)(JoystickMath.Shape(_y) * k), (short)(JoystickMath.Shape(_x) * k));
+    }
+
+    [RelayCommand]
+    private Task RequestControlAsync() => ChangeOwnershipAsync(true);
+
+    [RelayCommand]
+    private Task ReleaseControlAsync() => ChangeOwnershipAsync(false);
+
+    private async Task ChangeOwnershipAsync(bool request)
+    {
+        OwnershipBusy = true;
+        ConnectionErrorText = null;
+        try
+        {
+            if (request) await _service.RequestControlAsync();
+            else await _service.ReleaseControlAsync();
+        }
+        catch (Exception ex)
+        {
+            ConnectionErrorText = $"Ownership command failed: {ex.Message}";
+        }
+        finally { OwnershipBusy = false; }
     }
 
     [RelayCommand]

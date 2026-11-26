@@ -196,6 +196,17 @@ public sealed class ControllerService : IAsyncDisposable
         catch (OperationCanceledException) { }
     }
 
+    public ControllerRemoteControlState? GetRemoteControlStatus() =>
+        (_connection as IRemoteControlConnection)?.GetRemoteControlStatus();
+
+    public Task RequestControlAsync(CancellationToken cancellationToken = default) =>
+        (_connection as IRemoteControlConnection ?? throw new NotSupportedException("Remote control ownership is unavailable."))
+            .RequestControlAsync(cancellationToken);
+
+    public Task ReleaseControlAsync(CancellationToken cancellationToken = default) =>
+        (_connection as IRemoteControlConnection ?? throw new NotSupportedException("Remote control ownership is unavailable."))
+            .ReleaseControlAsync(cancellationToken);
+
     /// <summary>Values in -1000..1000.</summary>
     public void SetMove(short speed, short rotation)
     {

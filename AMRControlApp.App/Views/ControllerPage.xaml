@@ -46,7 +46,18 @@
             <Label Text="{Binding ErrorsText, StringFormat='Errors: {0}'}" TextColor="OrangeRed" FontAttributes="Bold" IsVisible="{Binding HasErrors}" />
         </VerticalStackLayout>
 
-        <controls:JoystickView x:Name="Joystick" Grid.Row="2" IsActive="{Binding CanControl}" HorizontalOptions="Fill" VerticalOptions="Fill" MinimumHeightRequest="200" Moved="OnJoystickMoved" />
+        <controls:JoystickView x:Name="Joystick" Grid.Row="2" IsVisible="{Binding CanSendCommands}" IsActive="{Binding CanControl}" HorizontalOptions="Fill" VerticalOptions="Fill" MinimumHeightRequest="200" Moved="OnJoystickMoved" />
+        <ScrollView Grid.Row="2" IsVisible="{Binding IsOpcUa}">
+            <VerticalStackLayout Spacing="8">
+                <Label Text="Remote control ownership (PLC feedback)" FontAttributes="Bold" />
+                <Label Text="Control is granted only when the PLC reports both accepted and active." />
+                <Label Text="{Binding RemoteStatusText}" />
+                <HorizontalStackLayout Spacing="8">
+                    <Button Text="Request Control" Command="{Binding RequestControlCommand}" IsEnabled="{Binding CanRequestControl}" />
+                    <Button Text="Release Control" Command="{Binding ReleaseControlCommand}" IsEnabled="{Binding CanReleaseControl}" />
+                </HorizontalStackLayout>
+            </VerticalStackLayout>
+        </ScrollView>
 
         <Grid Grid.Row="3" ColumnDefinitions="2*,*,*" ColumnSpacing="10">
             <Button Grid.Column="0" Text="E-STOP" Command="{Binding EStopCommand}" IsEnabled="{Binding CanSendCommands}" BackgroundColor="#1E9E4A" TextColor="White" FontAttributes="Bold" FontSize="22" HeightRequest="72" />

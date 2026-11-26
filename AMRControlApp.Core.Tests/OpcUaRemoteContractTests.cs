@@ -36,6 +36,7 @@ public class OpcUaRemoteContractTests
     [InlineData("SafetyOk")]
     [InlineData("OperatingMode")]
     [InlineData("RemoteFault")]
+    [InlineData("ACAControlRequest")]
     public async Task Missing_remote_node_is_descriptive_and_never_falls_back_to_simulation(string missing)
     {
         var session = new OpcUaConnectionTests.FakeSession();
@@ -124,7 +125,7 @@ internal static class OpcUaRemoteTestData
     internal static readonly ControllerRemoteControlState State = new(1, true, false, true, false, true, 3, false);
 
     internal static OpcUaRemoteNodeSet Nodes(Func<string, NodeId> id) => new(id(Names[0]), id(Names[1]), id(Names[2]),
-        id(Names[3]), id(Names[4]), id(Names[5]), id(Names[6]), id(Names[7]), id("ACAHeartbeat"));
+        id(Names[3]), id(Names[4]), id(Names[5]), id(Names[6]), id(Names[7]), id("ACAHeartbeat"), id("ACAControlRequest"));
 
     internal static DataValue[] Values(ControllerRemoteControlState? state = null)
     {

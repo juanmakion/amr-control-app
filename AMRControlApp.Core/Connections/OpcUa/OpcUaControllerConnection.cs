@@ -18,7 +18,7 @@ internal sealed class PeriodicHeartbeatTimer : IHeartbeatTimer
 }
 
 /// <summary>OPC UA subscriptions and session heartbeat with fresh-session recovery.</summary>
-public sealed class OpcUaControllerConnection : IControllerConnection
+public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteControlConnection
 {
     private sealed class Run
     {
@@ -41,6 +41,8 @@ public sealed class OpcUaControllerConnection : IControllerConnection
         internal ControllerTelemetry? Snapshot;
         internal IOpcUaSubscription? Subscription;
         internal Task? Heartbeat;
+        internal NodeId? ControlRequest;
+        internal bool HeartbeatWritten;
         internal Action? LostHandler;
         internal Exception? Error;
         internal bool Closed;
@@ -51,6 +53,7 @@ public sealed class OpcUaControllerConnection : IControllerConnection
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly Func<IHeartbeatTimer> _heartbeatTimer;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
+    private readonly SemaphoreSlim _ownershipGate = new(1, 1);
     private readonly object _sync = new();
     private Run? _run;
     private ControllerConnectionState _state;
@@ -163,6 +166,8 @@ public sealed class OpcUaControllerConnection : IControllerConnection
             using var initialization = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, epoch.Cancellation.Token);
             initialization.Token.ThrowIfCancellationRequested();
             var nodes = await OpcUaMapping.ResolveAsync(epoch.Session, initialization.Token);
+            await epoch.Session.WriteControlRequestAsync(nodes.Remote.ACAControlRequest, false, initialization.Token);
+            epoch.ControlRequest = nodes.Remote.ACAControlRequest;
             epoch.Subscription = await epoch.Session.SubscribeAsync(nodes, _settings,
                 (field, value) => OnChange(run, epoch, field, value), () => OnLost(run, epoch), initialization.Token);
             var initial = OpcUaMapping.Convert(await epoch.Session.ReadAsync(nodes, initialization.Token));
@@ -175,8 +180,7 @@ public sealed class OpcUaControllerConnection : IControllerConnection
                 foreach (var (field, value) in epoch.Pending) epoch.Snapshot = OpcUaMapping.Apply(epoch.Snapshot, field, value);
                 epoch.Pending.Clear();
                 run.Updates.Writer.TryWrite((epoch, epoch.Snapshot));
-                // TODO: Future RemoteControl MUST initialize Deadman=false, LinearVelocity=0,
-                // AngularVelocity=0, ControlRequest=false before requesting ControlOwner again.
+                // TODO: Future movement control must initialize Deadman=false and both velocities to zero.
                 // Reconnection must never resume movement automatically.
                 SetStateLocked(ControllerConnectionState.Connected);
                 epoch.Heartbeat = Task.Run(() => HeartbeatAsync(run, epoch, nodes.Remote.ACAHeartbeat));
@@ -259,6 +263,7 @@ public sealed class OpcUaControllerConnection : IControllerConnection
                     write = epoch.Session.WriteHeartbeatAsync(node, value, token);
                 }
                 await write;
+                lock (_sync) { if (IsCurrentLocked(run, epoch)) epoch.HeartbeatWritten = true; }
                 value = NextHeartbeat(value);
             }
         }
@@ -306,6 +311,65 @@ public sealed class OpcUaControllerConnection : IControllerConnection
             if (epoch.Snapshot is not null) SetStateLocked(ControllerConnectionState.Reconnecting);
         }
         Trace.TraceWarning("OPC UA session lost; creating a new session.");
+    }
+
+    public Task RequestControlAsync(CancellationToken cancellationToken = default) => SetControlRequestAsync(true, cancellationToken);
+    public Task ReleaseControlAsync(CancellationToken cancellationToken = default) => SetControlRequestAsync(false, cancellationToken);
+
+    public ControllerRemoteControlState? GetRemoteControlStatus()
+    {
+        lock (_sync)
+            return _run?.Epoch is { } epoch && IsCurrentLocked(_run, epoch) && _state == ControllerConnectionState.Connected
+                ? epoch.Snapshot?.RemoteControl : null;
+    }
+
+    private async Task SetControlRequestAsync(bool requested, CancellationToken cancellationToken)
+    {
+        Run run; Epoch epoch;
+        lock (_sync)
+        {
+            run = _run ?? throw new InvalidOperationException("OPC UA is not connected.");
+            epoch = run.Epoch ?? throw new InvalidOperationException("OPC UA is not connected.");
+            if (!IsCurrentLocked(run, epoch) || _state != ControllerConnectionState.Connected)
+                throw new InvalidOperationException("OPC UA is not connected.");
+        }
+        await _ownershipGate.WaitAsync(cancellationToken);
+        try
+        {
+            CancellationTokenSource linked;
+            lock (_sync)
+            {
+                if (!IsCurrentLocked(run, epoch) || _state != ControllerConnectionState.Connected || epoch.ControlRequest is null)
+                    throw new InvalidOperationException("OPC UA session changed before the request was sent.");
+                if (requested && (!epoch.HeartbeatWritten || epoch.Heartbeat?.IsCompleted != false || epoch.Snapshot?.RemoteControl?.ACACommunicationOk != true))
+                    throw new InvalidOperationException("OPC UA heartbeat or PLC communication is not ready.");
+                linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, run.Cancellation.Token, epoch.Cancellation.Token);
+            }
+            using (linked)
+            {
+                linked.Token.ThrowIfCancellationRequested();
+                try
+                {
+                    Task write;
+                    lock (_sync)
+                    {
+                        linked.Token.ThrowIfCancellationRequested();
+                        if (!IsCurrentLocked(run, epoch) || _state != ControllerConnectionState.Connected)
+                            throw new OperationCanceledException("OPC UA session changed.");
+                        write = epoch.Session.WriteControlRequestAsync(epoch.ControlRequest!.Value, requested, linked.Token);
+                    }
+                    await write;
+                    linked.Token.ThrowIfCancellationRequested();
+                }
+                catch (Exception ex)
+                {
+                    Trace.TraceWarning("OPC UA control request write failed or was canceled ({0}); invalidating the session.", ex.GetType().Name);
+                    OnLost(run, epoch);
+                    throw;
+                }
+            }
+        }
+        finally { _ownershipGate.Release(); }
     }
 
     public Task SendCommandAsync(DriveCommand command, CancellationToken cancellationToken = default) =>
@@ -382,6 +446,8 @@ public sealed class OpcUaControllerConnection : IControllerConnection
         try
         {
             if (epoch.Heartbeat is not null) await epoch.Heartbeat;
+            await _ownershipGate.WaitAsync();
+            _ownershipGate.Release();
             if (epoch.LostHandler is not null) epoch.Session.Lost -= epoch.LostHandler;
             try { if (epoch.Subscription is not null) await epoch.Subscription.DisposeAsync(); }
             finally { await epoch.Session.DisposeAsync(); }

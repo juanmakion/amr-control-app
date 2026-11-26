@@ -13,12 +13,13 @@ internal interface IOpcUaSession : IAsyncDisposable
     Task<IReadOnlyList<ReferenceDescription>> BrowseAsync(NodeId node, CancellationToken token);
     Task<IReadOnlyList<DataValue>> ReadAsync(OpcUaNodeSet nodes, CancellationToken token);
     Task WriteHeartbeatAsync(NodeId node, int value, CancellationToken token);
+    Task WriteControlRequestAsync(NodeId node, bool value, CancellationToken token);
     Task<IOpcUaSubscription> SubscribeAsync(OpcUaNodeSet nodes, ConnectionSettings settings, Action<OpcUaField, DataValue> changed, Action lost, CancellationToken token);
 }
 
 internal sealed record OpcUaRemoteNodeSet(NodeId ControlOwner, NodeId ACAControlAccepted, NodeId ACAControlActive,
     NodeId ACACommunicationOk, NodeId RemoteDriveEnabled, NodeId SafetyOk, NodeId OperatingMode, NodeId RemoteFault,
-    NodeId ACAHeartbeat);
+    NodeId ACAHeartbeat, NodeId ACAControlRequest);
 
 internal sealed record OpcUaNodeSet(NodeId Connected, NodeId ActualLinearVelocity, NodeId LifterActualHeight,
     OpcUaRemoteNodeSet Remote)
@@ -62,7 +63,8 @@ internal static class OpcUaMapping
             Find(remoteChildren, "SafetyOk", session.NamespaceUris),
             Find(remoteChildren, "OperatingMode", session.NamespaceUris),
             Find(remoteChildren, "RemoteFault", session.NamespaceUris),
-            Find(remoteChildren, "ACAHeartbeat", session.NamespaceUris)));
+            Find(remoteChildren, "ACAHeartbeat", session.NamespaceUris),
+            Find(remoteChildren, "ACAControlRequest", session.NamespaceUris)));
     }
 
     private static NodeId Find(IReadOnlyList<ReferenceDescription> children, string name, NamespaceTable namespaceUris)
@@ -271,18 +273,23 @@ internal sealed class SdkOpcUaSession : IOpcUaSession
         return (DataValue[]?)result.Results ?? [];
     }
 
-    public async Task WriteHeartbeatAsync(NodeId node, int value, CancellationToken token)
+    public Task WriteHeartbeatAsync(NodeId node, int value, CancellationToken token) =>
+        WriteValueAsync(node, Variant.From(value), "ACAHeartbeat", token);
+
+    public Task WriteControlRequestAsync(NodeId node, bool value, CancellationToken token) =>
+        WriteValueAsync(node, Variant.From(value), "ACAControlRequest", token);
+
+    private async Task WriteValueAsync(NodeId node, Variant value, string name, CancellationToken token)
     {
-        WriteValue[] request = [new() { NodeId = node, AttributeId = Attributes.Value,
-            Value = new DataValue(Variant.From(value)) }];
+        WriteValue[] request = [new() { NodeId = node, AttributeId = Attributes.Value, Value = new DataValue(value) }];
         var result = await _session.WriteAsync(null, request, token);
         if (result.ResponseHeader is null || !StatusCode.IsGood(result.ResponseHeader.ServiceResult))
-            throw new InvalidDataException("OPC UA ACAHeartbeat write returned a non-good service status.");
+            throw new InvalidDataException($"OPC UA {name} write returned a non-good service status.");
         var statuses = (StatusCode[]?)result.Results;
         if (statuses is null || statuses.Length != 1)
-            throw new InvalidDataException("OPC UA ACAHeartbeat write returned an invalid result count.");
+            throw new InvalidDataException($"OPC UA {name} write returned an invalid result count.");
         if (!StatusCode.IsGood(statuses[0]))
-            throw new ServiceResultException(statuses[0], "OPC UA ACAHeartbeat write failed.");
+            throw new ServiceResultException(statuses[0], $"OPC UA {name} write failed.");
     }
 
     public Task<IOpcUaSubscription> SubscribeAsync(OpcUaNodeSet nodes, ConnectionSettings settings,
