@@ -36,6 +36,15 @@ public class OpcUaRemoteContractTests
     [InlineData("SafetyOk")]
     [InlineData("OperatingMode")]
     [InlineData("RemoteFault")]
+    [InlineData("RemoteLinearSpeed")]
+    [InlineData("RemoteAngularSpeed")]
+    [InlineData("MaxLinearSpeed")]
+    [InlineData("MaxAngularSpeed")]
+    [InlineData("MaxLinearAcceleration")]
+    [InlineData("MaxLinearDeceleration")]
+    [InlineData("MaxAngularAcceleration")]
+    [InlineData("MaxAngularDeceleration")]
+    [InlineData("ACACommandFresh")]
     [InlineData("ACAControlRequest")]
     public async Task Missing_remote_node_is_descriptive_and_never_falls_back_to_simulation(string missing)
     {
@@ -58,7 +67,7 @@ public class OpcUaRemoteContractTests
         Assert.Equal(new NodeId("node-Connected", 2), nodes.Connected);
         Assert.Equal(new NodeId("node-ActualLinearVelocity", 2), nodes.ActualLinearVelocity);
         Assert.Equal(new NodeId("node-LifterActualHeight", 2), nodes.LifterActualHeight);
-        Assert.Equal(Enumerable.Range(0, 8).Select(i => new NodeId($"download-{i}", index)),
+        Assert.Equal(Enumerable.Range(0, 17).Select(i => new NodeId($"download-{i}", index)),
             nodes.Fields.Skip(3).Select(field => field.Node));
         Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), new NodeId("node-AMRSimulation", 2),
             new NodeId("node-AMRRemoteControl", 2) }, session.Browsed);
@@ -85,6 +94,47 @@ public class OpcUaRemoteContractTests
         Assert.False(simulation.PlcConnected);
     }
 
+    [Fact]
+    public async Task Command_freshness_snapshot_and_notifications_are_plc_feedback()
+    {
+        var session = new OpcUaConnectionTests.FakeSession();
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session));
+        await connection.ConnectAsync();
+        var initial = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.False(initial.ACACommandFresh);
+        session.Change(OpcUaField.ACACommandFresh, new DataValue(Variant.From(true)));
+        var fresh = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.True(fresh.ACACommandFresh);
+        session.Change(OpcUaField.ACACommandFresh, new DataValue(Variant.From(false)).WithStatus(StatusCodes.Bad));
+        session.Change(OpcUaField.RemoteLinearSpeed, new DataValue(Variant.From((short)111)));
+        var retained = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.True(retained.ACACommandFresh);
+    }
+
+    [Fact]
+    public async Task Remote_speed_snapshot_and_notifications_are_read_only_and_preserve_last_valid_values()
+    {
+        var session = new OpcUaConnectionTests.FakeSession();
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session));
+        await connection.ConnectAsync();
+        var initial = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal(((short)250, (short)-500), (initial.RemoteLinearSpeed, initial.RemoteAngularSpeed));
+        session.Change(OpcUaField.RemoteLinearSpeed, new DataValue(Variant.From(short.MinValue)));
+        var linear = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal((short.MinValue, (short)-500), (linear.RemoteLinearSpeed, linear.RemoteAngularSpeed));
+        session.Change(OpcUaField.RemoteAngularSpeed, new DataValue(Variant.From(750)));
+        session.Change(OpcUaField.RemoteAngularSpeed, new DataValue(Variant.From((short)2)).WithStatus(StatusCodes.Bad));
+        session.Change(OpcUaField.RemoteLinearSpeed, new DataValue(Variant.From((short)-2000)));
+        var retained = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal(((short)-2000, (short)-500), (retained.RemoteLinearSpeed, retained.RemoteAngularSpeed));
+        session.Change(OpcUaField.RemoteAngularSpeed, new DataValue(Variant.From(short.MaxValue)));
+        var angular = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal(((short)-2000, short.MaxValue), (angular.RemoteLinearSpeed, angular.RemoteAngularSpeed));
+        Assert.Equal(initial.RemoteControl, angular.RemoteControl);
+        Assert.False(connection.SupportsDriveCommands);
+        await Assert.ThrowsAsync<NotSupportedException>(() => connection.SendCommandAsync(default));
+    }
+
     [Theory]
     [InlineData(3, "ControlOwner")]
     [InlineData(4, "ACAControlAccepted")]
@@ -94,6 +144,15 @@ public class OpcUaRemoteContractTests
     [InlineData(8, "SafetyOk")]
     [InlineData(9, "OperatingMode")]
     [InlineData(10, "RemoteFault")]
+    [InlineData(11, "RemoteLinearSpeed")]
+    [InlineData(12, "RemoteAngularSpeed")]
+    [InlineData(13, "MaxLinearSpeed")]
+    [InlineData(14, "MaxAngularSpeed")]
+    [InlineData(15, "MaxLinearAcceleration")]
+    [InlineData(16, "MaxLinearDeceleration")]
+    [InlineData(17, "MaxAngularAcceleration")]
+    [InlineData(18, "MaxAngularDeceleration")]
+    [InlineData(19, "ACACommandFresh")]
     public async Task Invalid_remote_type_prevents_connected_and_names_the_node(int index, string name)
     {
         var session = new OpcUaConnectionTests.FakeSession();
@@ -103,6 +162,59 @@ public class OpcUaRemoteContractTests
         Assert.Contains(name, error.Message);
         Assert.Equal(ControllerConnectionState.Faulted, connection.State);
         Assert.Equal(new[] { "subscription", "session" }, session.DisposalOrder);
+    }
+
+    [Theory]
+    [InlineData(11, "RemoteLinearSpeed")]
+    [InlineData(12, "RemoteAngularSpeed")]
+    [InlineData(13, "MaxLinearSpeed")]
+    [InlineData(14, "MaxAngularSpeed")]
+    [InlineData(15, "MaxLinearAcceleration")]
+    [InlineData(16, "MaxLinearDeceleration")]
+    [InlineData(17, "MaxAngularAcceleration")]
+    [InlineData(18, "MaxAngularDeceleration")]
+    public void Speed_snapshot_rejects_int32_and_float_values(int index, string name)
+    {
+        var values = new DataValue[] { new(Variant.From(true)), new(Variant.From(1f)), new(Variant.From(2f)) }
+            .Concat(OpcUaRemoteTestData.Values()).ToArray();
+        values[index] = new DataValue(Variant.From(1000));
+        Assert.Contains(name, Assert.Throws<InvalidDataException>(() => OpcUaMapping.Convert(values)).Message);
+        values[index] = new DataValue(Variant.From(1f));
+        Assert.Contains(name, Assert.Throws<InvalidDataException>(() => OpcUaMapping.Convert(values)).Message);
+    }
+
+    [Theory]
+    [InlineData("MaxLinearSpeed")]
+    [InlineData("MaxAngularSpeed")]
+    [InlineData("MaxLinearAcceleration")]
+    [InlineData("MaxLinearDeceleration")]
+    [InlineData("MaxAngularAcceleration")]
+    [InlineData("MaxAngularDeceleration")]
+    public async Task Limit_notifications_update_only_the_matching_value(string name)
+    {
+        var field = Enum.Parse<OpcUaField>(name);
+        var session = new OpcUaConnectionTests.FakeSession();
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session));
+        await connection.ConnectAsync();
+        var initial = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal(OpcUaRemoteTestData.Limits, initial.KinematicLimits);
+        session.Change(field, new DataValue(Variant.From((short)1234)));
+        var updated = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        var expected = field switch
+        {
+            OpcUaField.MaxLinearSpeed => OpcUaRemoteTestData.Limits with { MaxLinearSpeed = 1234 },
+            OpcUaField.MaxAngularSpeed => OpcUaRemoteTestData.Limits with { MaxAngularSpeed = 1234 },
+            OpcUaField.MaxLinearAcceleration => OpcUaRemoteTestData.Limits with { MaxLinearAcceleration = 1234 },
+            OpcUaField.MaxLinearDeceleration => OpcUaRemoteTestData.Limits with { MaxLinearDeceleration = 1234 },
+            OpcUaField.MaxAngularAcceleration => OpcUaRemoteTestData.Limits with { MaxAngularAcceleration = 1234 },
+            OpcUaField.MaxAngularDeceleration => OpcUaRemoteTestData.Limits with { MaxAngularDeceleration = 1234 },
+            _ => throw new ArgumentOutOfRangeException(nameof(field))
+        };
+        Assert.Equal(expected, updated.KinematicLimits);
+        session.Change(field, new DataValue(Variant.From((short)10)).WithStatus(StatusCodes.Bad));
+        session.Change(OpcUaField.RemoteLinearSpeed, new DataValue(Variant.From((short)111)));
+        var retained = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal(expected, retained.KinematicLimits);
     }
 
     [Fact]
@@ -121,11 +233,15 @@ public class OpcUaRemoteContractTests
 internal static class OpcUaRemoteTestData
 {
     internal static readonly string[] Names = ["ControlOwner", "ACAControlAccepted", "ACAControlActive",
-        "ACACommunicationOk", "RemoteDriveEnabled", "SafetyOk", "OperatingMode", "RemoteFault"];
+        "ACACommunicationOk", "RemoteDriveEnabled", "SafetyOk", "OperatingMode", "RemoteFault",
+        "RemoteLinearSpeed", "RemoteAngularSpeed", "MaxLinearSpeed", "MaxAngularSpeed",
+        "MaxLinearAcceleration", "MaxLinearDeceleration", "MaxAngularAcceleration", "MaxAngularDeceleration", "ACACommandFresh"];
     internal static readonly ControllerRemoteControlState State = new(1, true, false, true, false, true, 3, false);
+    internal static readonly ControllerKinematicLimits Limits = new(2000, 1000, 1000, 1000, 500, 500);
 
     internal static OpcUaRemoteNodeSet Nodes(Func<string, NodeId> id) => new(id(Names[0]), id(Names[1]), id(Names[2]),
-        id(Names[3]), id(Names[4]), id(Names[5]), id(Names[6]), id(Names[7]), id("ACAHeartbeat"), id("ACAControlRequest"));
+        id(Names[3]), id(Names[4]), id(Names[5]), id(Names[6]), id(Names[7]), id(Names[8]), id(Names[9]),
+        id(Names[10]), id(Names[11]), id(Names[12]), id(Names[13]), id(Names[14]), id(Names[15]), id(Names[16]), id("ACAHeartbeat"), id("ACAControlRequest"));
 
     internal static DataValue[] Values(ControllerRemoteControlState? state = null)
     {
@@ -135,7 +251,11 @@ internal static class OpcUaRemoteTestData
             new(Variant.From(state.ControlOwner)), new(Variant.From(state.ACAControlAccepted)),
             new(Variant.From(state.ACAControlActive)), new(Variant.From(state.ACACommunicationOk)),
             new(Variant.From(state.RemoteDriveEnabled)), new(Variant.From(state.SafetyOk)),
-            new(Variant.From(state.OperatingMode)), new(Variant.From(state.RemoteFault))
+            new(Variant.From(state.OperatingMode)), new(Variant.From(state.RemoteFault)),
+            new(Variant.From((short)250)), new(Variant.From((short)-500)),
+            new(Variant.From((short)2000)), new(Variant.From((short)1000)),
+            new(Variant.From((short)1000)), new(Variant.From((short)1000)),
+            new(Variant.From((short)500)), new(Variant.From((short)500)), new(Variant.From(false))
         ];
     }
 }

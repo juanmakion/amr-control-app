@@ -118,6 +118,9 @@ public class OpcUaReconnectionTests
         Assert.Equal(new OpcUaNodeSet(second.Id("Connected"), second.Id("ActualLinearVelocity"), second.Id("LifterActualHeight"),
             OpcUaRemoteTestData.Nodes(second.RemoteNodeId)), second.Nodes);
         Assert.Equal(second.RemoteState, snapshot.RemoteControl);
+        Assert.Equal(((short)250, (short)-500), (snapshot.RemoteLinearSpeed, snapshot.RemoteAngularSpeed));
+        Assert.Equal(OpcUaRemoteTestData.Limits, snapshot.KinematicLimits);
+        Assert.False(snapshot.ACACommandFresh);
         Assert.NotEqual(first.RemoteState, snapshot.RemoteControl);
         Assert.NotEqual(first.Nodes!.Remote, second.Nodes!.Remote);
         Assert.NotEqual(first.Nodes, second.Nodes);

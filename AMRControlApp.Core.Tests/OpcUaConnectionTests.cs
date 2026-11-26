@@ -166,7 +166,7 @@ public class OpcUaConnectionTests
         var nodes = new OpcUaNodeSet(new NodeId("a", 2), new NodeId("b", 2), new NodeId("c", 2),
             OpcUaRemoteTestData.Nodes(name => new NodeId("remote-" + name, 4)));
         var items = SdkOpcUaSubscription.CreateItems(subscription, nodes, settings);
-        Assert.Equal(11, items.Count);
+        Assert.Equal(20, items.Count);
         Assert.Equal(nodes.Fields.Select(field => field.Node), items.Select(x => x.StartNodeId));
         Assert.Equal(Enum.GetValues<OpcUaField>(), items.Select(x => (OpcUaField)x.Handle!));
         Assert.Equal(OpcUaRemoteTestData.Names, items.Skip(3).Select(item => item.Handle!.ToString()));
@@ -419,6 +419,28 @@ public class OpcUaConnectionTests
         public ReferenceDescription[] Children { get; set; } = [Reference("Connected"), Reference("ActualLinearVelocity"), Reference("LifterActualHeight")];
         public ReferenceDescription[] RemoteChildren { get; set; } = OpcUaRemoteTestData.Names.Append("ACAHeartbeat").Append("ACAControlRequest").Select(Reference).ToArray();
         public List<NodeId> Browsed { get; } = [];
+        public Dictionary<string, DataValue> SimulationValues { get; } = new()
+        {
+            ["ACACommandLinearSpeed"] = new(Variant.From((short)0)),
+            ["ACACommandAngularSpeed"] = new(Variant.From((short)0)),
+            ["ACADeadman"] = new(Variant.From(false)),
+            ["ACACommandSequence"] = new(Variant.From((ushort)0))
+        };
+        public System.Collections.Concurrent.ConcurrentQueue<(string Name, object? Value)> SimulationWrites { get; } = new();
+        public Task<DataValue> ReadSimulationValueAsync(NodeId node, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return Task.FromResult(SimulationValues[node.IdentifierAsString[5..]]);
+        }
+        public Func<string, Variant, CancellationToken, Task>? OnSimulationWrite { get; set; }
+        public Task WriteSimulationValueAsync(NodeId node, Variant value, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var name = node.IdentifierAsString[5..];
+            SimulationWrites.Enqueue((name, value.AsBoxedObject()));
+            return OnSimulationWrite?.Invoke(name, value, token) ?? Task.CompletedTask;
+        }
+        public void AddSimulationNodes() => RemoteChildren = [.. RemoteChildren, .. SimulationValues.Keys.Select(Reference)];
         public int Reads { get; private set; }
         public int Disposed { get; private set; }
         public bool BlockReads { get; set; }

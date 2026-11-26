@@ -13,6 +13,10 @@ public sealed record ConnectionSettings(
     public string? OpcUaEndpointUrl { get; init; } = "opc.tcp://192.168.100.2:4840";
     public string? OpcUaUsername { get; init; }
 
+    /// <summary>Non-persistent opt-in for simulation motion commands.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool EnableSimulationMotionCommands { get; init; }
+
     /// <summary>Development-only opt-in to an endpoint with no message security.</summary>
     public bool OpcUaAllowUnsecuredEndpoint { get; init; }
 

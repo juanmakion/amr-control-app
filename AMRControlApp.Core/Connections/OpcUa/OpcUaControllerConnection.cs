@@ -18,7 +18,7 @@ internal sealed class PeriodicHeartbeatTimer : IHeartbeatTimer
 }
 
 /// <summary>OPC UA subscriptions and session heartbeat with fresh-session recovery.</summary>
-public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteControlConnection
+public sealed partial class OpcUaControllerConnection : IControllerConnection, IRemoteControlConnection, ISimulationCommandConnection
 {
     private sealed class Run
     {
@@ -30,6 +30,7 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
         internal ControllerTelemetry? Initial;
         internal Task? Recovery;
         internal TaskCompletionSource? ReceiveFinished;
+        internal bool SimulationPageActive;
     }
 
     private sealed class Epoch(IOpcUaSession session)
@@ -46,12 +47,19 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
         internal Action? LostHandler;
         internal Exception? Error;
         internal bool Closed;
+        internal bool SimulationOwnershipRequested;
+        internal bool SimulationNeedsNewInteraction = true;
+        internal bool SimulationReady;
+        internal bool SimulationInitializing;
+        internal JoystickCommandPublisher? SimulationPublisher;
+        internal Task SimulationPendingStops = Task.CompletedTask;
     }
 
     private readonly ConnectionSettings _settings;
     private readonly Func<ConnectionSettings, CancellationToken, Task<IOpcUaSession>> _open;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly Func<IHeartbeatTimer> _heartbeatTimer;
+    private readonly Func<IJoystickCommandTransport, JoystickCommandPublisher> _simulationPublisherFactory;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private readonly SemaphoreSlim _ownershipGate = new(1, 1);
     private readonly object _sync = new();
@@ -62,7 +70,8 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
 
     public OpcUaControllerConnection(ConnectionSettings settings) : this(settings, SdkOpcUaSession.OpenAsync) { }
     internal OpcUaControllerConnection(ConnectionSettings settings, Func<ConnectionSettings, CancellationToken, Task<IOpcUaSession>> open,
-        Func<TimeSpan, CancellationToken, Task>? delay = null, Func<IHeartbeatTimer>? heartbeatTimer = null)
+        Func<TimeSpan, CancellationToken, Task>? delay = null, Func<IHeartbeatTimer>? heartbeatTimer = null,
+        Func<IJoystickCommandTransport, JoystickCommandPublisher>? simulationPublisherFactory = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(open);
@@ -70,6 +79,7 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
         _open = open;
         _delay = delay ?? ((duration, token) => Task.Delay(duration, token));
         _heartbeatTimer = heartbeatTimer ?? (() => new PeriodicHeartbeatTimer());
+        _simulationPublisherFactory = simulationPublisherFactory ?? (transport => new JoystickCommandPublisher(transport));
     }
     public ControllerConnectionState State { get { lock (_sync) return _state; } }
     public bool IsConnected => State == ControllerConnectionState.Connected;
@@ -88,6 +98,8 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
 
     private void ValidateSettings()
     {
+        if (_settings.EnableSimulationMotionCommands && !SimulationEnabled)
+            throw new InvalidOperationException("Simulation motion commands require a Simulation build and endpoint opc.tcp://192.168.100.2:4840.");
         if (!_settings.OpcUaAllowUnsecuredEndpoint)
             throw new InvalidOperationException("OPC UA SecurityMode None requires explicit permission; traffic and credentials may be unencrypted.");
         if (!Uri.TryCreate(_settings.OpcUaEndpointUrl, UriKind.Absolute, out var uri) ||
@@ -153,6 +165,7 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
 
     private async Task OpenEpochAsync(Run run, CancellationToken cancellationToken)
     {
+        var simulationGateHeld = false;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(_settings.OpcUaConnectionTimeout);
         Epoch? epoch = null;
@@ -176,12 +189,21 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
                 initialization.Token.ThrowIfCancellationRequested();
                 if (epoch.Error is not null) throw epoch.Error;
                 epoch.Snapshot = initial;
-                run.Initial = initial;
                 foreach (var (field, value) in epoch.Pending) epoch.Snapshot = OpcUaMapping.Apply(epoch.Snapshot, field, value);
                 epoch.Pending.Clear();
-                run.Updates.Writer.TryWrite((epoch, epoch.Snapshot));
-                // TODO: Future movement control must initialize Deadman=false and both velocities to zero.
-                // Reconnection must never resume movement automatically.
+            }
+            if (SimulationEnabled)
+            {
+                await _simulationGate.WaitAsync(initialization.Token);
+                simulationGateHeld = true;
+                await InitializeEpochSimulationAsync(run, epoch, initialization.Token);
+            }
+            lock (_sync)
+            {
+                initialization.Token.ThrowIfCancellationRequested();
+                if (!IsCurrentLocked(run, epoch)) throw new IOException("OPC UA session changed during initialization.");
+                run.Initial = initial;
+                run.Updates.Writer.TryWrite((epoch, epoch.Snapshot!));
                 SetStateLocked(ControllerConnectionState.Connected);
                 epoch.Heartbeat = Task.Run(() => HeartbeatAsync(run, epoch, nodes.Remote.ACAHeartbeat));
             }
@@ -189,13 +211,15 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
         catch (Exception ex)
         {
             var loss = epoch?.Error;
+            if (simulationGateHeld) { _simulationGate.Release(); simulationGateHeld = false; }
             if (epoch is not null) await CloseEpochAsync(run, epoch);
             if (cancellationToken.IsCancellationRequested) throw new OperationCanceledException(cancellationToken);
-            if (loss is not null) throw loss;
-            if (ex is OperationCanceledException && timeout.IsCancellationRequested)
-                throw new TimeoutException("OPC UA connection timed out.", ex);
+            if (timeout.IsCancellationRequested)
+                throw new TimeoutException("OPC UA connection timed out during session or simulation initialization.", ex);
+            if (loss is not null) throw new IOException("OPC UA session failed during initialization; simulation commands were not enabled.", ex);
             throw;
         }
+        finally { if (simulationGateHeld) _simulationGate.Release(); }
     }
 
     private async Task RecoverAsync(Run run)
@@ -278,11 +302,11 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
 
     private void OnChange(Run run, Epoch epoch, OpcUaField field, DataValue value)
     {
-        try
+        lock (_sync)
         {
-            lock (_sync)
+            if (!IsCurrentLocked(run, epoch)) return;
+            try
             {
-                if (!IsCurrentLocked(run, epoch)) return;
                 if (epoch.Snapshot is null)
                 {
                     _ = OpcUaMapping.Apply(new ControllerTelemetry(), field, value);
@@ -291,11 +315,17 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
                 else
                 {
                     epoch.Snapshot = OpcUaMapping.Apply(epoch.Snapshot, field, value);
-                    run.Updates.Writer.TryWrite((epoch, epoch.Snapshot));
+                    UpdateSimulationPermissionLocked(epoch);
+                    if (_state == ControllerConnectionState.Connected)
+                        run.Updates.Writer.TryWrite((epoch, epoch.Snapshot));
                 }
             }
+            catch (InvalidDataException)
+            {
+                if (field == OpcUaField.RemoteDriveEnabled) OnLost(run, epoch);
+                Trace.TraceWarning("Invalid OPC UA data change for {0}.", field);
+            }
         }
-        catch (InvalidDataException) { Trace.TraceWarning($"Invalid OPC UA data change for {field}; retaining the last valid value."); }
     }
 
     private void OnLost(Run run, Epoch epoch)
@@ -303,7 +333,8 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
         lock (_sync)
         {
             if (!IsCurrentLocked(run, epoch)) return;
-            epoch.Error = new IOException("OPC UA session keepalive or subscription failed.");
+            epoch.Error = new IOException("OPC UA session keepalive, subscription or command failed.");
+            InvalidateSimulationLocked(epoch);
             run.Initial = null;
             while (run.Updates.Reader.TryRead(out _)) { }
             epoch.Cancellation.Cancel();
@@ -313,8 +344,56 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
         Trace.TraceWarning("OPC UA session lost; creating a new session.");
     }
 
-    public Task RequestControlAsync(CancellationToken cancellationToken = default) => SetControlRequestAsync(true, cancellationToken);
-    public Task ReleaseControlAsync(CancellationToken cancellationToken = default) => SetControlRequestAsync(false, cancellationToken);
+    public async Task RequestControlAsync(CancellationToken cancellationToken = default)
+    {
+        await _simulationGate.WaitAsync(cancellationToken);
+        try { await SetControlRequestAsync(true, cancellationToken); }
+        finally { _simulationGate.Release(); }
+    }
+
+    public async Task ReleaseControlAsync(CancellationToken cancellationToken = default)
+    {
+        await _simulationGate.WaitAsync(cancellationToken);
+        try
+        {
+            Epoch? epoch;
+            JoystickCommandPublisher? publisher;
+            lock (_sync)
+            {
+                epoch = _run?.Epoch;
+                if (epoch is not null) InvalidateSimulationLocked(epoch);
+                publisher = epoch?.SimulationPublisher;
+                if (epoch is not null) epoch.SimulationReady = false;
+            }
+            Exception? stopError = null;
+            if (publisher is not null)
+            {
+                try { await epoch!.SimulationPendingStops; }
+                catch (Exception ex) { stopError = ex; }
+                try { await publisher.DeactivateAsync(); }
+                catch (Exception ex) { stopError = stopError is null ? ex : new AggregateException(stopError, ex); }
+            }
+            if (stopError is null && publisher?.LastError is { } publisherError) stopError = publisherError;
+            Exception? releaseError = null;
+            try { await SetControlRequestAsync(false, cancellationToken); }
+            catch (Exception ex) { releaseError = ex; }
+            if (stopError is not null && releaseError is not null) throw new AggregateException(stopError, releaseError);
+            if (releaseError is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(releaseError).Throw();
+            if (stopError is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(stopError).Throw();
+            if (publisher is not null && epoch is not null && _run?.SimulationPageActive == true)
+            {
+                await publisher.ActivateAsync(publisher.CommittedSequence);
+                lock (_sync)
+                {
+                    if (_run is not { } run || !IsCurrentLocked(run, epoch))
+                        throw new InvalidOperationException("OPC UA session changed.");
+                    epoch.SimulationReady = true;
+                    UpdateSimulationPermissionLocked(epoch);
+                }
+            }
+        }
+        finally { _simulationGate.Release(); }
+    }
 
     public ControllerRemoteControlState? GetRemoteControlStatus()
     {
@@ -360,6 +439,12 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
                     }
                     await write;
                     linked.Token.ThrowIfCancellationRequested();
+                    lock (_sync)
+                    {
+                        if (!IsCurrentLocked(run, epoch)) throw new OperationCanceledException("OPC UA session changed.");
+                        epoch.SimulationOwnershipRequested = requested;
+                        UpdateSimulationPermissionLocked(epoch);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -429,6 +514,7 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
     public async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        try { await StopSimulationForDisconnectAsync(); } catch (Exception ex) { Trace.TraceWarning("Simulation stop failed during disconnect: {0}", ex.GetType().Name); }
         lock (_sync) { _disconnectVersion++; _run?.Cancellation.Cancel(); }
         await _lifecycle.WaitAsync();
         try { await StopRunAsync(); lock (_sync) SetStateLocked(ControllerConnectionState.Disconnected); }
@@ -440,11 +526,13 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
         lock (_sync)
         {
             if (ReferenceEquals(run.Epoch, epoch)) run.Epoch = null;
+            InvalidateSimulationLocked(epoch);
             epoch.Closed = true;
             epoch.Cancellation.Cancel();
         }
         try
         {
+            try { await DisposeSimulationAsync(epoch); } catch (Exception ex) { Trace.TraceWarning("Simulation cleanup failed: {0}", ex.GetType().Name); }
             if (epoch.Heartbeat is not null) await epoch.Heartbeat;
             await _ownershipGate.WaitAsync();
             _ownershipGate.Release();
@@ -472,6 +560,7 @@ public sealed class OpcUaControllerConnection : IControllerConnection, IRemoteCo
 
     public async ValueTask DisposeAsync()
     {
+        try { await StopSimulationForDisconnectAsync(); } catch (Exception ex) { Trace.TraceWarning("Simulation stop failed during disposal: {0}", ex.GetType().Name); }
         lock (_sync) { _disposed = true; _disconnectVersion++; _run?.Cancellation.Cancel(); }
         await _lifecycle.WaitAsync();
         try { await StopRunAsync(); lock (_sync) SetStateLocked(ControllerConnectionState.Disconnected); }

@@ -13,18 +13,30 @@ public partial class ControllerPage : ContentPage
         BindingContext = _vm = vm;
     }
 
-    protected override void OnAppearing()
+    protected override async void OnAppearing()
     {
         base.OnAppearing();
         DeviceDisplay.Current.KeepScreenOn = true;
+        if (Window is { } window) window.Deactivated += OnWindowDeactivated;
+        await _vm.OnPageAppearingAsync();
     }
 
-    protected override void OnDisappearing()
+    protected override async void OnDisappearing()
     {
+        if (Window is { } window) window.Deactivated -= OnWindowDeactivated;
+        Joystick.Release();
+        OpcUaJoystick.Release();
         base.OnDisappearing();
         DeviceDisplay.Current.KeepScreenOn = false;
-        _vm.OnPageLeaving();
+        await _vm.OnPageLeavingAsync();
     }
 
-    private void OnJoystickMoved(object? sender, JoystickMovedEventArgs e) => _vm.OnJoystick(e.X, e.Y);
+    private void OnWindowDeactivated(object? sender, EventArgs e)
+    {
+        Joystick.Release();
+        OpcUaJoystick.Release();
+    }
+
+    private async void OnJoystickMoved(object? sender, JoystickMovedEventArgs e) =>
+        await _vm.OnJoystickAsync(e.X, e.Y, e.Interacting, e.Started);
 }

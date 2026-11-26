@@ -12,4 +12,20 @@ public static class JoystickMath
         var scaled = Math.Min(1.0, (a - deadzone) / (1.0 - deadzone));
         return Math.Sign(value) * scaled * scaled;
     }
+
+    /// <summary>Returns shaped percentages with forward and left positive.</summary>
+    public static (double Linear, double Angular) ShapeAxes(double x, double y) =>
+        (Shape(y) * 100.0, -Shape(x) * 100.0);
+
+    /// <summary>Calculates a diagnostic setpoint from shaped percentage and a PLC limit.</summary>
+    public static short? RequestedSpeed(double outputPercent, double speedLimitPercent, short? maximum)
+    {
+        if (!double.IsFinite(outputPercent) || !double.IsFinite(speedLimitPercent))
+            throw new ArgumentOutOfRangeException(nameof(outputPercent), "Joystick and speed limit must be finite.");
+        var output = Math.Clamp(outputPercent, -100.0, 100.0);
+        var limit = Math.Clamp(speedLimitPercent, 0.0, 100.0);
+        if (output == 0 || limit == 0) return 0;
+        if (maximum is not >= 0) return null;
+        return checked((short)Math.Round(output / 100.0 * (limit / 100.0) * maximum.Value, MidpointRounding.AwayFromZero));
+    }
 }

@@ -8,7 +8,10 @@ internal enum OpcUaField
 {
     Connected, ActualLinearVelocity, LifterActualHeight,
     ControlOwner, ACAControlAccepted, ACAControlActive, ACACommunicationOk,
-    RemoteDriveEnabled, SafetyOk, OperatingMode, RemoteFault
+    RemoteDriveEnabled, SafetyOk, OperatingMode, RemoteFault,
+    RemoteLinearSpeed, RemoteAngularSpeed,
+    MaxLinearSpeed, MaxAngularSpeed, MaxLinearAcceleration, MaxLinearDeceleration,
+    MaxAngularAcceleration, MaxAngularDeceleration, ACACommandFresh
 }
 
 internal interface IOpcUaSubscription : IAsyncDisposable { }

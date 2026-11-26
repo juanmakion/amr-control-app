@@ -19,6 +19,12 @@ public partial class ConnectionViewModel : ObservableObject
     [ObservableProperty] private string? _username;
     [ObservableProperty] private string? _password;
     [ObservableProperty] private bool _allowUnsecuredEndpoint;
+    [ObservableProperty] private bool _enableSimulationMotionCommands;
+#if SIMULATION
+    public bool HasSimulationProfile => true;
+#else
+    public bool HasSimulationProfile => false;
+#endif
 
     [ObservableProperty] private string _host = Preferences.Default.Get("last_host", "192.168.0.231");
     [ObservableProperty] private int _port = Preferences.Default.Get("last_port", 5840);
@@ -53,10 +59,15 @@ public partial class ConnectionViewModel : ObservableObject
         EndpointUrl = value.OpcUaEndpointUrl ?? "opc.tcp://192.168.100.2:4840";
         Username = value.OpcUaUsername;
         AllowUnsecuredEndpoint = value.OpcUaAllowUnsecuredEndpoint;
+        EnableSimulationMotionCommands = false;
         Password = null;
     }
 
-    partial void OnConnectionTypeIndexChanged(int value) => Password = null;
+    partial void OnConnectionTypeIndexChanged(int value)
+    {
+        Password = null;
+        EnableSimulationMotionCommands = false;
+    }
 
     [RelayCommand]
     private async Task ConnectAsync()
@@ -82,6 +93,7 @@ public partial class ConnectionViewModel : ObservableObject
                     // TODO: Retrieve credentials through SecureStorage; never save this temporary password.
                     OpcUaPassword = Password,
                     OpcUaAllowUnsecuredEndpoint = AllowUnsecuredEndpoint,
+                    EnableSimulationMotionCommands = HasSimulationProfile && EnableSimulationMotionCommands,
                     OpcUaPublishingInterval = SelectedKnown?.Type == ControllerConnectionType.OpcUa
                         ? SelectedKnown.OpcUaPublishingInterval : TimeSpan.FromMilliseconds(100),
                     OpcUaSamplingInterval = SelectedKnown?.Type == ControllerConnectionType.OpcUa

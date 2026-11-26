@@ -37,6 +37,10 @@ public record ControllerTelemetry(double? BatteryPercent = null, ControllerError
     float? ActualLinearVelocity = null, float? LifterActualHeightMm = null, bool? PlcConnected = null) : ControllerUpdate
 {
     public ControllerRemoteControlState? RemoteControl { get; init; }
+    public short? RemoteLinearSpeed { get; init; }
+    public short? RemoteAngularSpeed { get; init; }
+    public ControllerKinematicLimits? KinematicLimits { get; init; }
+    public bool? ACACommandFresh { get; init; }
 
     public void Deconstruct(out double? batteryPercent, out ControllerErrors? errors, out ControllerStatus? status)
     {
@@ -67,5 +71,9 @@ public record ControllerTelemetry(double? BatteryPercent = null, ControllerError
 
 public sealed record ControllerRemoteControlState(byte ControlOwner, bool ACAControlAccepted, bool ACAControlActive,
     bool ACACommunicationOk, bool RemoteDriveEnabled, bool SafetyOk, byte OperatingMode, bool RemoteFault);
+
+public sealed record ControllerKinematicLimits(short? MaxLinearSpeed = null, short? MaxAngularSpeed = null,
+    short? MaxLinearAcceleration = null, short? MaxLinearDeceleration = null,
+    short? MaxAngularAcceleration = null, short? MaxAngularDeceleration = null);
 
 public record ControllerIdentity(string Plate) : ControllerUpdate;

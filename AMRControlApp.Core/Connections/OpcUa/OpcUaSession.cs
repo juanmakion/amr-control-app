@@ -12,6 +12,8 @@ internal interface IOpcUaSession : IAsyncDisposable
     event Action? Lost;
     Task<IReadOnlyList<ReferenceDescription>> BrowseAsync(NodeId node, CancellationToken token);
     Task<IReadOnlyList<DataValue>> ReadAsync(OpcUaNodeSet nodes, CancellationToken token);
+    Task<DataValue> ReadSimulationValueAsync(NodeId node, CancellationToken token) => throw new NotSupportedException();
+    Task WriteSimulationValueAsync(NodeId node, Variant value, CancellationToken token) => throw new NotSupportedException();
     Task WriteHeartbeatAsync(NodeId node, int value, CancellationToken token);
     Task WriteControlRequestAsync(NodeId node, bool value, CancellationToken token);
     Task<IOpcUaSubscription> SubscribeAsync(OpcUaNodeSet nodes, ConnectionSettings settings, Action<OpcUaField, DataValue> changed, Action lost, CancellationToken token);
@@ -19,7 +21,9 @@ internal interface IOpcUaSession : IAsyncDisposable
 
 internal sealed record OpcUaRemoteNodeSet(NodeId ControlOwner, NodeId ACAControlAccepted, NodeId ACAControlActive,
     NodeId ACACommunicationOk, NodeId RemoteDriveEnabled, NodeId SafetyOk, NodeId OperatingMode, NodeId RemoteFault,
-    NodeId ACAHeartbeat, NodeId ACAControlRequest);
+    NodeId RemoteLinearSpeed, NodeId RemoteAngularSpeed, NodeId MaxLinearSpeed, NodeId MaxAngularSpeed,
+    NodeId MaxLinearAcceleration, NodeId MaxLinearDeceleration, NodeId MaxAngularAcceleration, NodeId MaxAngularDeceleration,
+    NodeId ACACommandFresh, NodeId ACAHeartbeat, NodeId ACAControlRequest);
 
 internal sealed record OpcUaNodeSet(NodeId Connected, NodeId ActualLinearVelocity, NodeId LifterActualHeight,
     OpcUaRemoteNodeSet Remote)
@@ -36,7 +40,16 @@ internal sealed record OpcUaNodeSet(NodeId Connected, NodeId ActualLinearVelocit
         (OpcUaField.RemoteDriveEnabled, Remote.RemoteDriveEnabled),
         (OpcUaField.SafetyOk, Remote.SafetyOk),
         (OpcUaField.OperatingMode, Remote.OperatingMode),
-        (OpcUaField.RemoteFault, Remote.RemoteFault)
+        (OpcUaField.RemoteFault, Remote.RemoteFault),
+        (OpcUaField.RemoteLinearSpeed, Remote.RemoteLinearSpeed),
+        (OpcUaField.RemoteAngularSpeed, Remote.RemoteAngularSpeed),
+        (OpcUaField.MaxLinearSpeed, Remote.MaxLinearSpeed),
+        (OpcUaField.MaxAngularSpeed, Remote.MaxAngularSpeed),
+        (OpcUaField.MaxLinearAcceleration, Remote.MaxLinearAcceleration),
+        (OpcUaField.MaxLinearDeceleration, Remote.MaxLinearDeceleration),
+        (OpcUaField.MaxAngularAcceleration, Remote.MaxAngularAcceleration),
+        (OpcUaField.MaxAngularDeceleration, Remote.MaxAngularDeceleration),
+        (OpcUaField.ACACommandFresh, Remote.ACACommandFresh)
     ];
 }
 
@@ -63,11 +76,20 @@ internal static class OpcUaMapping
             Find(remoteChildren, "SafetyOk", session.NamespaceUris),
             Find(remoteChildren, "OperatingMode", session.NamespaceUris),
             Find(remoteChildren, "RemoteFault", session.NamespaceUris),
+            Find(remoteChildren, "RemoteLinearSpeed", session.NamespaceUris),
+            Find(remoteChildren, "RemoteAngularSpeed", session.NamespaceUris),
+            Find(remoteChildren, "MaxLinearSpeed", session.NamespaceUris),
+            Find(remoteChildren, "MaxAngularSpeed", session.NamespaceUris),
+            Find(remoteChildren, "MaxLinearAcceleration", session.NamespaceUris),
+            Find(remoteChildren, "MaxLinearDeceleration", session.NamespaceUris),
+            Find(remoteChildren, "MaxAngularAcceleration", session.NamespaceUris),
+            Find(remoteChildren, "MaxAngularDeceleration", session.NamespaceUris),
+            Find(remoteChildren, "ACACommandFresh", session.NamespaceUris),
             Find(remoteChildren, "ACAHeartbeat", session.NamespaceUris),
             Find(remoteChildren, "ACAControlRequest", session.NamespaceUris)));
     }
 
-    private static NodeId Find(IReadOnlyList<ReferenceDescription> children, string name, NamespaceTable namespaceUris)
+    internal static NodeId Find(IReadOnlyList<ReferenceDescription> children, string name, NamespaceTable namespaceUris)
     {
         var matches = children.Where(x => x.BrowseName.Name == name).ToArray();
         if (matches.Length == 0) throw new InvalidDataException($"OPC UA required node '{name}' was not found.");
@@ -81,7 +103,7 @@ internal static class OpcUaMapping
 
     internal static ControllerTelemetry Convert(IReadOnlyList<DataValue> values)
     {
-        if (values.Count != 11) throw new InvalidDataException("OPC UA read did not return eleven values.");
+        if (values.Count != 20) throw new InvalidDataException("OPC UA read did not return twenty values.");
         string[] names = ["Connected", "ActualLinearVelocity", "LifterActualHeight"];
         for (var i = 0; i < 3; i++)
             if (!StatusCode.IsGood(values[i].StatusCode))
@@ -95,8 +117,22 @@ internal static class OpcUaMapping
                 ReadByte(values[3], "ControlOwner"), ReadBoolean(values[4], "ACAControlAccepted"),
                 ReadBoolean(values[5], "ACAControlActive"), ReadBoolean(values[6], "ACACommunicationOk"),
                 ReadBoolean(values[7], "RemoteDriveEnabled"), ReadBoolean(values[8], "SafetyOk"),
-                ReadByte(values[9], "OperatingMode"), ReadBoolean(values[10], "RemoteFault"))
+                ReadByte(values[9], "OperatingMode"), ReadBoolean(values[10], "RemoteFault")),
+            RemoteLinearSpeed = ReadInt16(values[11], "RemoteLinearSpeed"),
+            RemoteAngularSpeed = ReadInt16(values[12], "RemoteAngularSpeed"),
+            KinematicLimits = new ControllerKinematicLimits(
+                ReadInt16(values[13], "MaxLinearSpeed"), ReadInt16(values[14], "MaxAngularSpeed"),
+                ReadInt16(values[15], "MaxLinearAcceleration"), ReadInt16(values[16], "MaxLinearDeceleration"),
+                ReadInt16(values[17], "MaxAngularAcceleration"), ReadInt16(values[18], "MaxAngularDeceleration")),
+            ACACommandFresh = ReadBoolean(values[19], "ACACommandFresh")
         };
+    }
+
+    private static short ReadInt16(DataValue value, string name)
+    {
+        if (!StatusCode.IsGood(value.StatusCode) || !value.WrappedValue.TryGetValue(out short result))
+            throw new InvalidDataException($"OPC UA node '{name}' must be an Int16 with good status.");
+        return result;
     }
 
     private static bool ReadBoolean(DataValue value, string name)
@@ -125,6 +161,28 @@ internal static class OpcUaMapping
         {
             var number = Float(value.WrappedValue.AsBoxedObject(), field.ToString());
             return field == OpcUaField.ActualLinearVelocity ? snapshot with { ActualLinearVelocity = number } : snapshot with { LifterActualHeightMm = number };
+        }
+        if (field == OpcUaField.RemoteLinearSpeed)
+            return snapshot with { RemoteLinearSpeed = ReadInt16(value, field.ToString()) };
+        if (field == OpcUaField.RemoteAngularSpeed)
+            return snapshot with { RemoteAngularSpeed = ReadInt16(value, field.ToString()) };
+        if (field == OpcUaField.ACACommandFresh)
+            return snapshot with { ACACommandFresh = ReadBoolean(value, field.ToString()) };
+        if (field is >= OpcUaField.MaxLinearSpeed and <= OpcUaField.MaxAngularDeceleration)
+        {
+            var number = ReadInt16(value, field.ToString());
+            var limits = snapshot.KinematicLimits ?? new ControllerKinematicLimits();
+            limits = field switch
+            {
+                OpcUaField.MaxLinearSpeed => limits with { MaxLinearSpeed = number },
+                OpcUaField.MaxAngularSpeed => limits with { MaxAngularSpeed = number },
+                OpcUaField.MaxLinearAcceleration => limits with { MaxLinearAcceleration = number },
+                OpcUaField.MaxLinearDeceleration => limits with { MaxLinearDeceleration = number },
+                OpcUaField.MaxAngularAcceleration => limits with { MaxAngularAcceleration = number },
+                OpcUaField.MaxAngularDeceleration => limits with { MaxAngularDeceleration = number },
+                _ => throw new InvalidDataException($"Unknown OPC UA field '{field}'.")
+            };
+            return snapshot with { KinematicLimits = limits };
         }
         var remote = snapshot.RemoteControl ?? new ControllerRemoteControlState(0, false, false, false, false, false, 0, false);
         remote = field switch
@@ -272,6 +330,19 @@ internal sealed class SdkOpcUaSession : IOpcUaSession
             throw new InvalidDataException("OPC UA read returned a non-good service status.");
         return (DataValue[]?)result.Results ?? [];
     }
+
+    public async Task<DataValue> ReadSimulationValueAsync(NodeId node, CancellationToken token)
+    {
+        ReadValueId[] request = [new() { NodeId = node, AttributeId = Attributes.Value }];
+        var result = await _session.ReadAsync(null, 0, TimestampsToReturn.Neither, request, token);
+        var values = (DataValue[]?)result.Results;
+        if (result.ResponseHeader is null || !StatusCode.IsGood(result.ResponseHeader.ServiceResult) || values is null || values.Length != 1)
+            throw new InvalidDataException("OPC UA simulation command read failed.");
+        return values[0];
+    }
+
+    public Task WriteSimulationValueAsync(NodeId node, Variant value, CancellationToken token) =>
+        WriteValueAsync(node, value, "simulation command", token);
 
     public Task WriteHeartbeatAsync(NodeId node, int value, CancellationToken token) =>
         WriteValueAsync(node, Variant.From(value), "ACAHeartbeat", token);

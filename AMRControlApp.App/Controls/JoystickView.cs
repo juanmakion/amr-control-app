@@ -1,9 +1,11 @@
 ﻿namespace KionController.App.Controls;
 
-public sealed class JoystickMovedEventArgs(double x, double y) : EventArgs
+public sealed class JoystickMovedEventArgs(double x, double y, bool interacting, bool started = false) : EventArgs
 {
     public double X { get; } = x;
     public double Y { get; } = y;
+    public bool Interacting { get; } = interacting;
+    public bool Started { get; } = started;
 }
 
 /// <summary>Virtual two-axis joystick. Returns to center on release. X/Y range -1..1 (Y up = positive).</summary>
@@ -26,8 +28,8 @@ public sealed class JoystickView : GraphicsView, IDrawable
     public JoystickView()
     {
         Drawable = this;
-        StartInteraction += (_, e) => Update(e.Touches[0]);
-        DragInteraction += (_, e) => Update(e.Touches[0]);
+        StartInteraction += (_, e) => { if (e.Touches.Length > 0) Update(e.Touches[0]); };
+        DragInteraction += (_, e) => { if (_active && e.Touches.Length > 0) Update(e.Touches[0]); };
         EndInteraction += (_, _) => Release();
         CancelInteraction += (_, _) => Release();
         if (Application.Current is { } app) app.RequestedThemeChanged += (_, _) => Invalidate();
@@ -52,16 +54,17 @@ public sealed class JoystickView : GraphicsView, IDrawable
 
         _x = dx / max;
         _y = -dy / max;
+        var started = !_active;
         _active = true;
         Invalidate();
-        Moved?.Invoke(this, new JoystickMovedEventArgs(_x, _y));
+        Moved?.Invoke(this, new JoystickMovedEventArgs(_x, _y, true, started));
     }
 
-    private void Release()
+    public void Release()
     {
         _x = 0; _y = 0; _active = false;
         Invalidate();
-        Moved?.Invoke(this, new JoystickMovedEventArgs(0, 0));
+        Moved?.Invoke(this, new JoystickMovedEventArgs(0, 0, false));
     }
 
     public void Draw(ICanvas canvas, RectF dirtyRect)
