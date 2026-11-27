@@ -11,7 +11,7 @@ public partial class ControllerViewModel : ObservableObject
     private double _x, _y;
     private bool _joystickInteracting;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(CanUseDiagnosticJoystick), nameof(LinkText), nameof(LinearVelocityText), nameof(LifterHeightText), nameof(PlcConnectedText), nameof(RemoteStatusText), nameof(OperatingModeText), nameof(RemoteLinearSpeedText), nameof(RemoteAngularSpeedText), nameof(KinematicLimitsText), nameof(CommandFreshText), nameof(CanRequestControl), nameof(CanReleaseControl), nameof(ProtocolText))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(CanUseDiagnosticJoystick), nameof(LinkText), nameof(LinearVelocityText), nameof(LifterHeightText), nameof(PlcConnectedText), nameof(RemoteStatusText), nameof(OperatingModeText), nameof(RemoteLinearSpeedText), nameof(RemoteAngularSpeedText), nameof(KinematicLimitsText), nameof(CommandFreshText), nameof(CanRequestControl), nameof(CanReleaseControl), nameof(ControlGranted), nameof(ControlStatusText), nameof(ControlStatusColor), nameof(ControlButtonText), nameof(CanToggleControl), nameof(ProtocolText))]
     private LinkState _linkState;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl))]
@@ -31,13 +31,23 @@ public partial class ControllerViewModel : ObservableObject
     public bool CanControl => _service.SupportsDriveCommands && LinkState == LinkState.Connected && !EStopActive;
     public bool CanUseDiagnosticJoystick => IsOpcUa && LinkState == LinkState.Connected &&
         ((RemoteStatus?.RemoteDriveEnabled == true && KinematicLimits?.MaxLinearSpeed is >= 0 && KinematicLimits?.MaxAngularSpeed is >= 0));
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteStatusText), nameof(OperatingModeText), nameof(CanRequestControl), nameof(CanUseDiagnosticJoystick))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteStatusText), nameof(OperatingModeText), nameof(CanRequestControl), nameof(CanUseDiagnosticJoystick), nameof(ControlGranted), nameof(ControlStatusText), nameof(ControlStatusColor), nameof(ControlButtonText), nameof(CanToggleControl))]
     private ControllerRemoteControlState? _remoteStatus;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRequestControl), nameof(CanReleaseControl))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRequestControl), nameof(CanReleaseControl), nameof(CanToggleControl))]
     private bool _ownershipBusy;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ControlButtonText), nameof(CanToggleControl))]
+    private bool _controlRequested;
     public bool CanRequestControl => IsOpcUa && LinkState == LinkState.Connected && !OwnershipBusy && RemoteStatus?.ACACommunicationOk == true;
     public bool CanReleaseControl => IsOpcUa && LinkState == LinkState.Connected && !OwnershipBusy;
-    public string OperatingModeText => RemoteStatus is { } status ? $"Mode: {status.OperatingMode}{StaleSuffix}" : "Mode: --";
+    public bool ControlGranted => LinkState == LinkState.Connected && RemoteStatus is { ACAControlAccepted: true, ACAControlActive: true };
+    public string ControlStatusText => LinkState != LinkState.Connected || RemoteStatus is null ? "CONTROL: --" : ControlGranted ? "CONTROL: YES" : "CONTROL: NO";
+    public Color ControlStatusColor => LinkState != LinkState.Connected || RemoteStatus is null ? Color.FromArgb("#526879") : ControlGranted ? Color.FromArgb("#087443") : Color.FromArgb("#B42318");
+    private bool ShouldReleaseControl => ControlRequested || (LinkState == LinkState.Connected && RemoteStatus is { ACAControlAccepted: true } or { ACAControlActive: true });
+    public string ControlButtonText => ShouldReleaseControl ? "RELEASE" : "REQUEST";
+    public bool CanToggleControl => ShouldReleaseControl ? CanReleaseControl : CanRequestControl;
+    public string OperatingModeText => RemoteStatus is { } status
+        ? $"Mode: {status.OperatingMode}: {status.OperatingMode switch { 0 => "None", 1 => "Auto", 2 => "Maintenance", 3 => "MBR", _ => "Unknown" }}{StaleSuffix}"
+        : "Mode: --";
     public string RemoteStatusText => RemoteStatus is not { } status ? "PLC ownership status unavailable" :
         $"PLC ownership status{StaleSuffix}\nControlOwner: {status.ControlOwner}\nACAControlAccepted: {YesNo(status.ACAControlAccepted)}\nACAControlActive: {YesNo(status.ACAControlActive)}\nACACommunicationOk: {YesNo(status.ACACommunicationOk)}\nRemoteDriveEnabled: {YesNo(status.RemoteDriveEnabled)}\nSafetyOk: {YesNo(status.SafetyOk)}\nOperatingMode: {status.OperatingMode}\nRemoteFault: {YesNo(status.RemoteFault)}";
     private static string YesNo(bool value) => value ? "Yes" : "No";
@@ -164,7 +174,11 @@ public partial class ControllerViewModel : ObservableObject
                 RemoteStatus = _service.GetRemoteControlStatus();
                 ConnectionErrorText = null;
             }
-            if (s != LinkState.Connected) ResetJoystick();
+            if (s != LinkState.Connected)
+            {
+                ControlRequested = false;
+                ResetJoystick();
+            }
         });
 
     private static double ClampSpeedLimit(double value) => double.IsFinite(value) ? Math.Clamp(value, 0.0, 100.0) : 0.0;
@@ -228,6 +242,9 @@ public partial class ControllerViewModel : ObservableObject
     [RelayCommand]
     private Task ReleaseControlAsync() => ChangeOwnershipAsync(false);
 
+    [RelayCommand]
+    private Task ToggleControlAsync() => ChangeOwnershipAsync(!ShouldReleaseControl);
+
     private async Task ChangeOwnershipAsync(bool request)
     {
         OwnershipBusy = true;
@@ -236,6 +253,7 @@ public partial class ControllerViewModel : ObservableObject
         {
             if (request) await _service.RequestControlAsync();
             else await _service.ReleaseControlAsync();
+            ControlRequested = request && LinkState == LinkState.Connected;
         }
         catch (Exception ex)
         {

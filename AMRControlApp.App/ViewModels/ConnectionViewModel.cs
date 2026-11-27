@@ -12,13 +12,22 @@ public partial class ConnectionViewModel : ObservableObject
 
     public string[] ConnectionTypes { get; } = ["TCP", "OPC UA"];
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTcp), nameof(IsOpcUa))]
-    private int _connectionTypeIndex;
+    private int _connectionTypeIndex = 1;
     public bool IsTcp => ConnectionTypeIndex == 0;
     public bool IsOpcUa => ConnectionTypeIndex == 1;
-    [ObservableProperty] private string _endpointUrl = "opc.tcp://192.168.100.2:4840";
+    [ObservableProperty] private string _opcUaAddress = "192.168.100.2";
+    [ObservableProperty] private string _opcUaPort = "4840";
+    private Uri? _selectedOpcUaEndpoint;
+    public string SavedEndpointSuffix => _selectedOpcUaEndpoint is { } endpoint &&
+        (endpoint.AbsolutePath != "/" || !string.IsNullOrEmpty(endpoint.Query) || !string.IsNullOrEmpty(endpoint.Fragment))
+        ? $"Saved endpoint suffix: {endpoint.PathAndQuery}{endpoint.Fragment}" : string.Empty;
     [ObservableProperty] private string? _username = "UserRemote";
     [ObservableProperty] private string? _password;
-    [ObservableProperty] private bool _allowUnsecuredEndpoint;    
+#if DEBUG
+    [ObservableProperty] private bool _allowUnsecuredEndpoint = true;
+#else
+    [ObservableProperty] private bool _allowUnsecuredEndpoint;
+#endif
     
 
     [ObservableProperty] private string _host = Preferences.Default.Get("last_host", "192.168.0.231");
@@ -51,7 +60,26 @@ public partial class ConnectionViewModel : ObservableObject
         Port = value.Port;
         UseTls = value.UseTls;
         PinnedThumbprint = value.PinnedThumbprint;
-        EndpointUrl = value.OpcUaEndpointUrl ?? "opc.tcp://192.168.100.2:4840";
+        if (value.Type == ControllerConnectionType.OpcUa)
+        {
+            if (Uri.TryCreate(value.OpcUaEndpointUrl, UriKind.Absolute, out var endpoint) &&
+                endpoint.Scheme == "opc.tcp" && !string.IsNullOrEmpty(endpoint.Host) &&
+                string.IsNullOrEmpty(endpoint.UserInfo) && endpoint.Port is > 0 and <= 65535)
+            {
+                _selectedOpcUaEndpoint = endpoint;
+                OpcUaAddress = endpoint.Host.Trim('[', ']');
+                OpcUaPort = endpoint.Port.ToString();
+                Error = null;
+            }
+            else
+            {
+                _selectedOpcUaEndpoint = null;
+                OpcUaAddress = string.Empty;
+                OpcUaPort = "4840";
+                Error = "The saved OPC UA endpoint is invalid. Enter an IP address and port.";
+            }
+        }
+        OnPropertyChanged(nameof(SavedEndpointSuffix));
         Username = value.OpcUaUsername?? "UserRemote";
         AllowUnsecuredEndpoint = value.OpcUaAllowUnsecuredEndpoint;        
         Password = null;
@@ -75,13 +103,26 @@ public partial class ConnectionViewModel : ObservableObject
         Error = null;
         try
         {
+            string? endpointUrl = null;
+            if (IsOpcUa)
+            {
+                var address = OpcUaAddress?.Trim() ?? string.Empty;
+                if (Uri.CheckHostName(address) == UriHostNameType.Unknown)
+                    throw new ArgumentException("Enter a valid OPC UA IP address or host name.");
+                if (!int.TryParse(OpcUaPort, out var port) || port is < 1 or > 65535)
+                    throw new ArgumentException("Enter an OPC UA port between 1 and 65535.");
+                var builder = _selectedOpcUaEndpoint is null
+                    ? new UriBuilder("opc.tcp", address, port)
+                    : new UriBuilder(_selectedOpcUaEndpoint) { Host = address, Port = port };
+                endpointUrl = builder.Uri.AbsoluteUri;
+            }
             var settings = IsTcp
                 ? new ConnectionSettings(Host.Trim(), Port, UseTls,
                     string.IsNullOrWhiteSpace(PinnedThumbprint) ? null : PinnedThumbprint.Trim()) { Pin = Pin?.Trim() }
                 : new ConnectionSettings(string.Empty)
                 {
                     Type = ControllerConnectionType.OpcUa,
-                    OpcUaEndpointUrl = EndpointUrl.Trim(),
+                    OpcUaEndpointUrl = endpointUrl,
                     OpcUaUsername = string.IsNullOrWhiteSpace(Username) ? null : Username.Trim(),
                     // TODO: Retrieve credentials through SecureStorage; never save this temporary password.
                     OpcUaPassword = Password,

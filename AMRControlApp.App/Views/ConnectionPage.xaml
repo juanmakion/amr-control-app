@@ -52,8 +52,17 @@
             </VerticalStackLayout>
 
             <VerticalStackLayout Spacing="10" IsVisible="{Binding IsOpcUa}">
-                <Label Text="Endpoint URL" />
-                <Entry Text="{Binding EndpointUrl}" Keyboard="Url" Placeholder="opc.tcp://192.168.100.2:4840" />
+                <Grid ColumnDefinitions="*,110" ColumnSpacing="10">
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="IP address" />
+                        <Entry Text="{Binding OpcUaAddress}" Keyboard="Url" Placeholder="192.168.100.2" />
+                    </VerticalStackLayout>
+                    <VerticalStackLayout Grid.Column="1" Spacing="4">
+                        <Label Text="Port" />
+                        <Entry Text="{Binding OpcUaPort}" Keyboard="Numeric" Placeholder="4840" />
+                    </VerticalStackLayout>
+                </Grid>
+                <Label Text="{Binding SavedEndpointSuffix}" FontSize="12" />
                 <Label Text="Username (optional)" />
                 <Entry Text="{Binding Username}" />
                 <Label Text="Password (not saved)" />

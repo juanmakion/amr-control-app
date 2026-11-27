@@ -10,9 +10,11 @@
     Title="Controller">
 
     <Shell.TitleView>
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalOptions="Center">
-            <Label Text="CONTROLLER" TextColor="White" FontAttributes="Bold" FontSize="16" VerticalOptions="Center" />
-            <Label Grid.Column="1" Text="{Binding OperatingModeText}" IsVisible="{Binding IsOpcUa}"
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" VerticalOptions="Center">
+            <Button x:Name="MenuButton" Text="☰" Clicked="OnMenuClicked" SemanticProperties.Description="Open controller menu"
+                    BackgroundColor="Transparent" TextColor="White" FontSize="22" Padding="4,0" />
+            <Label x:Name="ScreenTitle" Grid.Column="1" Text="CONTROLLER" TextColor="White" FontAttributes="Bold" FontSize="16" VerticalOptions="Center" />
+            <Label Grid.Column="2" Text="{Binding OperatingModeText}" IsVisible="{Binding IsOpcUa}"
                    TextColor="#BDE8EA" FontAttributes="Bold" FontSize="13" VerticalOptions="Center" />
         </Grid>
     </Shell.TitleView>
@@ -22,7 +24,7 @@
             <Setter Property="BackgroundColor" Value="White" />
             <Setter Property="Stroke" Value="#DAE2E9" />
             <Setter Property="StrokeShape" Value="RoundRectangle 12" />
-            <Setter Property="Padding" Value="12" />
+            <Setter Property="Padding" Value="8" />
         </Style>
         <Style x:Key="SectionTitle" TargetType="Label">
             <Setter Property="TextColor" Value="#354A5B" />
@@ -35,14 +37,13 @@
         </Style>
     </ContentPage.Resources>
 
-    <Grid RowDefinitions="*,Auto" RowSpacing="8" Padding="12">
-        <ScrollView Grid.Row="0">
-            <VerticalStackLayout Spacing="10">
-                <Border Style="{StaticResource Card}">
-                    <VerticalStackLayout Spacing="6">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                            <Label Text="{Binding LinkText}" TextColor="#143A49" FontAttributes="Bold" />
-                            <Label Grid.Column="1" Text="{Binding ProtocolText}" TextColor="#526879" FontSize="12" />
+    <Grid RowDefinitions="Auto,*" RowSpacing="4" Padding="6">
+        <Border Grid.Row="0" Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="2">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                            <Label Text="{Binding LinkText}" TextColor="#143A49" FontAttributes="Bold" VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="{Binding ProtocolText}" TextColor="#526879" FontSize="12" VerticalOptions="Center" />
+                            <Button Grid.Column="2" Text="DISCONNECT" Command="{Binding DisconnectCommand}" FontSize="12" />
                         </Grid>
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                             <Label Text="{Binding PlateText, StringFormat='AGV: {0}'}" Style="{StaticResource Metric}" />
@@ -60,10 +61,12 @@
                         <Label Text="{Binding ConnectionErrorText}" TextColor="#B42318" IsVisible="{Binding HasConnectionError}" />
                         <Label Text="{Binding ErrorsText, StringFormat='Errors: {0}'}" TextColor="#B42318" IsVisible="{Binding HasErrors}" />
                     </VerticalStackLayout>
-                </Border>
+        </Border>
 
-                <Border Style="{StaticResource Card}" IsVisible="{Binding IsOpcUa}">
-                    <Grid ColumnDefinitions="Auto,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="5">
+        <Grid Grid.Row="1">
+            <Grid x:Name="JoystickScreen" RowDefinitions="Auto,*" RowSpacing="4">
+                <Border Grid.Row="0" Style="{StaticResource Card}" IsVisible="{Binding IsOpcUa}">
+                    <Grid ColumnDefinitions="Auto,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="2">
                         <Label Text="SPEED" Style="{StaticResource SectionTitle}" />
                         <Label Grid.Column="1" Text="SETPOINT" Style="{StaticResource SectionTitle}" />
                         <Label Grid.Column="2" Text="PLC COMMAND" Style="{StaticResource SectionTitle}" />
@@ -76,67 +79,63 @@
                     </Grid>
                 </Border>
 
-                <Border Style="{StaticResource Card}">
-                    <VerticalStackLayout Spacing="6">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                            <Label Text="JOYSTICK" Style="{StaticResource SectionTitle}" VerticalOptions="Center" />
+                <Border Grid.Row="1" Style="{StaticResource Card}">
+                    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="2">
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding IsOpcUa}">
+                            <Label Text="{Binding ControlStatusText}" TextColor="{Binding ControlStatusColor}" FontAttributes="Bold" VerticalOptions="Center" />
+                            <Button Grid.Column="1" Text="{Binding ControlButtonText}" Command="{Binding ToggleControlCommand}" IsEnabled="{Binding CanToggleControl}" />
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <VerticalStackLayout Spacing="0">
+                                <Label Text="{Binding JoystickLinearPercent, StringFormat='Linear: {0:0.#}%'}" Style="{StaticResource Metric}" />
+                                <Label Text="{Binding JoystickAngularPercent, StringFormat='Angular: {0:0.#}%'}" Style="{StaticResource Metric}" />
+                            </VerticalStackLayout>
                             <Picker Grid.Column="1" Title="Speed limit (%)" WidthRequest="140" TextColor="#142B3A"
                                     ItemsSource="{Binding SpeedLimitOptions}" SelectedItem="{Binding SpeedLimit}" />
                         </Grid>
-                        <Grid x:Name="JoystickArea" HeightRequest="300" HorizontalOptions="Fill" SizeChanged="OnJoystickAreaSizeChanged">
+                        <Grid Grid.Row="2" HorizontalOptions="Fill" VerticalOptions="Fill">
                             <controls:JoystickView x:Name="Joystick" IsVisible="{Binding CanSendCommands}" IsActive="{Binding CanControl}"
                                                    HorizontalOptions="Fill" VerticalOptions="Fill" Moved="OnJoystickMoved" />
                             <controls:JoystickView x:Name="OpcUaJoystick" IsVisible="{Binding IsOpcUa}" IsActive="{Binding CanUseDiagnosticJoystick}"
                                                    HorizontalOptions="Fill" VerticalOptions="Fill" Moved="OnJoystickMoved" />
                         </Grid>
-                        <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding IsOpcUa}">
-                            <Label Text="{Binding JoystickLinearPercent, StringFormat='Linear: {0:0.#}%'}" Style="{StaticResource Metric}" />
-                            <Label Grid.Column="1" Text="{Binding JoystickAngularPercent, StringFormat='Angular: {0:0.#}%'}" Style="{StaticResource Metric}" />
+                        <Grid Grid.Row="3" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <Button Text="E-STOP" Command="{Binding EStopCommand}" IsEnabled="{Binding CanSendCommands}" BackgroundColor="#B42318" TextColor="White" FontAttributes="Bold" FontSize="12" WidthRequest="60" HeightRequest="60" CornerRadius="30" />
+                            <Label Grid.Column="1" Text="E-STOP available for TCP only" IsVisible="{Binding IsOpcUa}" Style="{StaticResource Metric}" VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="{Binding SpeedText, StringFormat='Actual: {0}'}" Style="{StaticResource Metric}" IsVisible="{Binding CanSendCommands}" VerticalOptions="Center" />
                         </Grid>
-                        <Label Text="{Binding SpeedText, StringFormat='Actual: {0}'}" Style="{StaticResource Metric}" IsVisible="{Binding CanSendCommands}" />
-                    </VerticalStackLayout>
+                    </Grid>
                 </Border>
+            </Grid>
 
-                <Border Style="{StaticResource Card}" IsVisible="{Binding IsOpcUa}">
-                    <VerticalStackLayout Spacing="6">
-                        <Label Text="PLC FEEDBACK" Style="{StaticResource SectionTitle}" />
-                        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4">
-                            <Label Text="{Binding LinearVelocityText, StringFormat='Actual linear: {0}'}" Style="{StaticResource Metric}" />
-                            <Label Grid.Column="1" Text="{Binding LifterHeightText, StringFormat='Lift: {0}'}" Style="{StaticResource Metric}" />
-                            <Label Grid.Row="1" Text="{Binding PlcConnectedText, StringFormat='PLC connected: {0}'}" Style="{StaticResource Metric}" />
-                            <Label Grid.Row="1" Grid.Column="1" Text="{Binding CommandFreshText, StringFormat='Command fresh: {0}'}" Style="{StaticResource Metric}" />
-                            <Label Grid.Row="2" Text="{Binding JoystickDeadmanText, StringFormat='Sent deadman: {0}'}" Style="{StaticResource Metric}" />
-                            <Label Grid.Row="2" Grid.Column="1" Text="{Binding JoystickSequenceText, StringFormat='Sent seq: {0}'}" Style="{StaticResource Metric}" />
-                        </Grid>
-                        <Label Text="Sent values are local commits, not PLC acceptance." TextColor="#526879" FontSize="11" />
-                    </VerticalStackLayout>
-                </Border>
-
-                <Border Style="{StaticResource Card}" IsVisible="{Binding IsOpcUa}">
-                    <VerticalStackLayout Spacing="6">
-                        <Label Text="REMOTE CONTROL" Style="{StaticResource SectionTitle}" />
-                        <Label Text="Control is granted only when the PLC reports both accepted and active." TextColor="#526879" FontSize="12" />
-                        <Label Text="{Binding RemoteStatusText}" Style="{StaticResource Metric}" />
-                        <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-                            <Button Text="REQUEST" Command="{Binding RequestControlCommand}" IsEnabled="{Binding CanRequestControl}" />
-                            <Button Grid.Column="1" Text="RELEASE" Command="{Binding ReleaseControlCommand}" IsEnabled="{Binding CanReleaseControl}" />
-                        </Grid>
-                    </VerticalStackLayout>
-                </Border>
-
-                <Border Style="{StaticResource Card}" IsVisible="{Binding IsOpcUa}">
-                    <VerticalStackLayout Spacing="6">
+            <ScrollView x:Name="FactsheetScreen" IsVisible="False">
+                <Border Style="{StaticResource Card}" VerticalOptions="Start">
+                    <VerticalStackLayout Spacing="10">
+                        <Label Text="AMR FACTSHEET" Style="{StaticResource SectionTitle}" />
                         <Label Text="KINEMATIC LIMITS (PLC)" Style="{StaticResource SectionTitle}" />
                         <Label Text="{Binding KinematicLimitsText}" Style="{StaticResource Metric}" />
                     </VerticalStackLayout>
                 </Border>
-            </VerticalStackLayout>
-        </ScrollView>
+            </ScrollView>
 
-        <Grid Grid.Row="1" ColumnDefinitions="2*,*,*" ColumnSpacing="8">
-            <Button Text="E-STOP" Command="{Binding EStopCommand}" IsEnabled="{Binding CanSendCommands}" BackgroundColor="#1E9E4A" TextColor="White" FontAttributes="Bold" FontSize="18" HeightRequest="58" />
-            <Button Grid.Column="1" Text="RESET" Command="{Binding ResetCommand}" IsEnabled="{Binding CanSendCommands}" HeightRequest="58" />
-            <Button Grid.Column="2" Text="DISCONNECT" Command="{Binding DisconnectCommand}" HeightRequest="58" />
+            <ScrollView x:Name="StatusScreen" IsVisible="False">
+                <Border Style="{StaticResource Card}" VerticalOptions="Start">
+                    <VerticalStackLayout Spacing="10">
+                        <Label Text="AMR STATUS" Style="{StaticResource SectionTitle}" />
+                        <Label Text="{Binding LinearVelocityText, StringFormat='Actual linear velocity: {0}'}" Style="{StaticResource Metric}" />
+                        <Label Text="Actual angular velocity: -- (not available)" Style="{StaticResource Metric}" />
+                        <Label Text="{Binding LifterHeightText, StringFormat='Lifter position: {0}'}" Style="{StaticResource Metric}" />
+                    </VerticalStackLayout>
+                </Border>
+            </ScrollView>
         </Grid>
+        <Border x:Name="NavigationMenu" Grid.RowSpan="2" IsVisible="False" ZIndex="10" Style="{StaticResource Card}"
+                HorizontalOptions="Start" VerticalOptions="Start" WidthRequest="190">
+            <VerticalStackLayout Spacing="2">
+                <Button Text="Joystick" CommandParameter="0" Clicked="OnMenuItemClicked" />
+                <Button Text="AMR Factsheet" CommandParameter="1" Clicked="OnMenuItemClicked" />
+                <Button Text="AMR Status" CommandParameter="2" Clicked="OnMenuItemClicked" />
+            </VerticalStackLayout>
+        </Border>
     </Grid>
 </ContentPage>
