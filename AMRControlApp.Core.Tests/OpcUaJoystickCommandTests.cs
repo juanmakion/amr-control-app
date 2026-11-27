@@ -12,7 +12,7 @@ public class OpcUaJoystickCommandTests
     private static ConnectionSettings Settings(string endpoint = "opc.tcp://192.168.100.2:4840", bool enabled = true) => new("unused")
     {
         Type = ControllerConnectionType.OpcUa, OpcUaEndpointUrl = endpoint,
-        OpcUaAllowUnsecuredEndpoint = true, EnablePlcSimMotionCommands = enabled
+        OpcUaAllowUnsecuredEndpoint = true
     };
 
     private sealed class Timer : IJoystickPublisherTimer
@@ -51,13 +51,7 @@ public class OpcUaJoystickCommandTests
         return session;
     }
 
-    [Fact]
-    public void Opt_in_is_not_serialized_or_loaded()
-    {
-        var json = JsonSerializer.Serialize(Settings());
-        Assert.DoesNotContain("EnablePlcSimMotionCommands", json);
-        Assert.False(JsonSerializer.Deserialize<ConnectionSettings>("{\"Host\":\"x\",\"EnablePlcSimMotionCommands\":true}")!.EnablePlcSimMotionCommands);
-    }
+    
 
     [Theory]
     [InlineData("opc.tcp://192.168.100.3:4840")]
@@ -73,34 +67,9 @@ public class OpcUaJoystickCommandTests
         Assert.False(opened);
     }
 
-    [Theory]
-    [InlineData("opc.tcp://192.168.100.2:4840")]
-    [InlineData("opc.tcp://192.168.100.3:4840")]
-    public async Task No_opt_in_connects_without_motion_writes(string endpoint)
-    {
-        var session = Session();
-        await using var connection = new OpcUaControllerConnection(Settings(endpoint, false), (_, _) => Task.FromResult<IOpcUaSession>(session));
-        await connection.ConnectAsync();
-        Assert.False(connection.JoystickCommandMode);
-        var joystick = (IJoystickCommandConnection)connection;
-        Assert.False(joystick.JoystickCommandMode);
-        Assert.Throws<InvalidOperationException>(() => joystick.SetJoystickCommand(100, 0, true));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => joystick.SetJoystickPageActiveAsync(true));
-        Assert.Empty(session.CommandWrites);
-    }
+    
 
-    [Fact]
-    public async Task Service_reports_gate_error_without_opening_connection()
-    {
-        var opened = false;
-        var connection = new OpcUaControllerConnection(Settings("opc.tcp://192.168.100.3:4840"),
-            (_, _) => { opened = true; throw new Exception(); });
-        await using var service = new ControllerService(new Factory(connection));
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.ConnectAsync(Settings("opc.tcp://192.168.100.3:4840")));
-        Assert.Contains("192.168.100.2:4840", error.Message);
-        Assert.Equal(LinkState.Faulted, service.State);
-        Assert.False(opened);
-    }
+   
 
     [Fact]
     public async Task Service_rejects_joystick_opt_in_for_tcp()
@@ -112,17 +81,7 @@ public class OpcUaJoystickCommandTests
         Assert.Equal(LinkState.Disconnected, service.State);
     }
 
-#if !PLCSIM_COMMANDS
-    [Fact]
-    public async Task Default_build_rejects_opt_in_before_open()
-    {
-        var opened = false;
-        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => { opened = true; throw new Exception(); });
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => connection.ConnectAsync());
-        Assert.Contains("PlcSimCommands build", error.Message);
-        Assert.False(opened);
-    }
-#else
+
     [Fact]
     public async Task Connect_commits_safe_stop_before_page_without_starting_publisher_loop()
     {
@@ -382,8 +341,7 @@ public class OpcUaJoystickCommandTests
         await using var service = new ControllerService(new Factory(connection));
         await service.ConnectAsync(Settings());
         await heartbeat.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await service.SetJoystickPageActiveAsync(true);
-        Assert.True(service.JoystickCommandMode);
+        await service.SetJoystickPageActiveAsync(true);        
         Assert.Equal((ushort)1, service.JoystickCommittedSequence);
         Assert.Throws<InvalidOperationException>(() => service.SetJoystickCommand(100, 0, true));
         await service.RequestControlAsync();
@@ -430,7 +388,7 @@ public class OpcUaJoystickCommandTests
         connection.SetJoystickCommand(100, 20, true);
         first.Lose();
         await WaitUntilAsync(() => second.CommandWrites.Any(x => x.Name == "ACACommandSequence"));
-        Assert.True(connection.JoystickCommandMode);
+        Assert.True(connection.JoystickConnected);
         Assert.Equal((ushort)1, connection.JoystickCommittedSequence);
         Assert.Throws<InvalidOperationException>(() => connection.SetJoystickCommand(100, 20, false));
         Assert.Throws<InvalidOperationException>(() => connection.SetJoystickCommand(100, 20, true));
@@ -615,7 +573,7 @@ public class OpcUaJoystickCommandTests
         await connection.SetJoystickPageActiveAsync(true); await connection.RequestControlAsync();
         connection.SetJoystickCommand(10, 0, true);
         first.Lose();
-        Assert.True(connection.JoystickCommandMode);
+        Assert.True(connection.JoystickConnected);
         retry.SetResult();
         await WaitUntilAsync(() => connection.JoystickCommittedSequence == 124);
         Assert.Equal((ushort)124, second.CommandWrites.Last(x => x.Name == "ACACommandSequence").Value);
@@ -645,7 +603,7 @@ public class OpcUaJoystickCommandTests
         await connection.SetJoystickPageActiveAsync(true);
         first.Lose();
         await secondOpen.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.True(connection.JoystickCommandMode);
+        Assert.True(connection.JoystickConnected);
         await connection.SetJoystickPageActiveAsync(false);
         next.TrySetResult(second);
         await WaitUntilAsync(() => connection.State == ControllerConnectionState.Connected);
@@ -712,5 +670,5 @@ public class OpcUaJoystickCommandTests
         Assert.Single(session.CommandWrites, x => x.Name == "ACACommandSequence");
         Assert.False(connection.JoystickCommittedDeadman);
     }
-#endif
+
 }

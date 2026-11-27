@@ -10,21 +10,10 @@ public sealed partial class OpcUaControllerConnection
     private JoystickCommandPublisher? _lastJoystickPublisher;
     private Exception? _joystickSetupError;
 
-    private bool JoystickEnabled
-    {
-        get
-        {
-            return _settings.EnablePlcSimMotionCommands &&
-                Uri.TryCreate(_settings.OpcUaEndpointUrl, UriKind.Absolute, out var uri) &&
-                uri.Scheme == "opc.tcp" && uri.Host == "192.168.100.2" && uri.Port == 4840 &&
-                uri.AbsolutePath == "/" && string.IsNullOrEmpty(uri.UserInfo) &&
-                string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment);
-        }
-    }
 
     public event Action? JoystickDiagnosticsChanged;
 
-    public bool JoystickCommandMode { get { lock (_sync) return JoystickEnabled && _run is not null && _state is ControllerConnectionState.Connected or ControllerConnectionState.Reconnecting; } }
+    public bool JoystickConnected { get { lock (_sync) return  _run is not null && _state is ControllerConnectionState.Connected or ControllerConnectionState.Reconnecting; } }
     public ushort? JoystickCommittedSequence { get { lock (_sync) return _lastJoystickPublisher is { HasCommittedSequence: true } publisher ? publisher.CommittedSequence : null; } }
     public bool JoystickCommittedDeadman { get { lock (_sync) return _lastJoystickPublisher?.CommittedDeadman == true; } }
     public Exception? JoystickCommandError { get { lock (_sync) return _joystickSetupError ?? _lastJoystickPublisher?.LastError; } }
@@ -74,7 +63,7 @@ public sealed partial class OpcUaControllerConnection
             lock (_sync)
             {
                 var run = _run;
-                if (!JoystickEnabled || run is null || run.Cancellation.IsCancellationRequested ||
+                if ( run is null || run.Cancellation.IsCancellationRequested ||
                     _state is not (ControllerConnectionState.Connected or ControllerConnectionState.Reconnecting))
                     throw new InvalidOperationException("Joystick commands are not enabled or OPC UA is not connected or reconnecting.");
                 run.JoystickPageActive = true;
@@ -134,7 +123,7 @@ public sealed partial class OpcUaControllerConnection
         {
             run = _run ?? throw new InvalidOperationException("OPC UA is not connected.");
             epoch = run.Epoch ?? throw new InvalidOperationException("OPC UA is not connected.");
-            if (!JoystickEnabled || !IsCurrentLocked(run, epoch) || _state != ControllerConnectionState.Connected)
+            if (!IsCurrentLocked(run, epoch) || _state != ControllerConnectionState.Connected)
                 throw new InvalidOperationException("Joystick commands are not enabled or OPC UA is not connected.");
             if (epoch.JoystickReady) return;
         }
@@ -209,7 +198,7 @@ public sealed partial class OpcUaControllerConnection
         {
             var run = _run;
             var epoch = run?.Epoch;
-            if (!JoystickEnabled || run is null || epoch is null || !IsCurrentLocked(run, epoch) ||
+            if (run is null || epoch is null || !IsCurrentLocked(run, epoch) ||
                 _state != ControllerConnectionState.Connected || !epoch.JoystickReady || !epoch.JoystickOwnershipRequested || !Permitted(epoch.Snapshot?.RemoteControl))
                 throw new InvalidOperationException("Joystick command is not authorized.");
             var publisher = epoch.JoystickPublisher ?? throw new InvalidOperationException("Joystick page is not active.");
@@ -306,7 +295,7 @@ public sealed partial class OpcUaControllerConnection
                 lock (owner._sync)
                 {
                     timeout.Token.ThrowIfCancellationRequested();
-                    if (!owner.JoystickEnabled || !owner.IsCurrentLocked(run, epoch) || (owner._state != ControllerConnectionState.Connected && !epoch.JoystickInitializing))
+                    if (!owner.IsCurrentLocked(run, epoch) || (owner._state != ControllerConnectionState.Connected && !epoch.JoystickInitializing))
                         throw new InvalidOperationException("OPC UA session changed.");
                     if (!isCurrent()) return false;
                     write = epoch.Session.WriteCommandValueAsync(sequence, Variant.From(value), timeout.Token);
@@ -339,7 +328,7 @@ public sealed partial class OpcUaControllerConnection
                 lock (owner._sync)
                 {
                     timeout.Token.ThrowIfCancellationRequested();
-                    if (!owner.JoystickEnabled || !owner.IsCurrentLocked(run, epoch) || (owner._state != ControllerConnectionState.Connected && !epoch.JoystickInitializing))
+                    if (!owner.IsCurrentLocked(run, epoch) || (owner._state != ControllerConnectionState.Connected && !epoch.JoystickInitializing))
                         throw new InvalidOperationException("OPC UA session changed.");
                     write = epoch.Session.WriteCommandValueAsync(node, value, timeout.Token);
                 }

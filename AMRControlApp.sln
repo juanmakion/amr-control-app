@@ -15,7 +15,6 @@ Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
 		Release|Any CPU = Release|Any CPU
-		PlcSimCommands|Any CPU = PlcSimCommands|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
 		{BC61BE85-0E4B-41BC-0D79-F6CCF6D93B83}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
@@ -24,8 +23,10 @@ Global
 		{BC61BE85-0E4B-41BC-0D79-F6CCF6D93B83}.Release|Any CPU.Build.0 = Release|Any CPU
 		{02DB4F06-0313-F211-1621-8280D4100FA1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{02DB4F06-0313-F211-1621-8280D4100FA1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{02DB4F06-0313-F211-1621-8280D4100FA1}.Debug|Any CPU.Deploy.0 = Debug|Any CPU
 		{02DB4F06-0313-F211-1621-8280D4100FA1}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{02DB4F06-0313-F211-1621-8280D4100FA1}.Release|Any CPU.Build.0 = Release|Any CPU
+		{02DB4F06-0313-F211-1621-8280D4100FA1}.Release|Any CPU.Deploy.0 = Release|Any CPU
 		{97C26894-8B79-A2B9-365C-1BC41F3F2262}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{97C26894-8B79-A2B9-365C-1BC41F3F2262}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{97C26894-8B79-A2B9-365C-1BC41F3F2262}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -34,14 +35,6 @@ Global
 		{449B816E-2CB4-0571-E20D-25226ACD4421}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{449B816E-2CB4-0571-E20D-25226ACD4421}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{449B816E-2CB4-0571-E20D-25226ACD4421}.Release|Any CPU.Build.0 = Release|Any CPU
-		{BC61BE85-0E4B-41BC-0D79-F6CCF6D93B83}.PlcSimCommands|Any CPU.ActiveCfg = PlcSimCommands|Any CPU
-		{BC61BE85-0E4B-41BC-0D79-F6CCF6D93B83}.PlcSimCommands|Any CPU.Build.0 = PlcSimCommands|Any CPU
-		{02DB4F06-0313-F211-1621-8280D4100FA1}.PlcSimCommands|Any CPU.ActiveCfg = PlcSimCommands|Any CPU
-		{02DB4F06-0313-F211-1621-8280D4100FA1}.PlcSimCommands|Any CPU.Build.0 = PlcSimCommands|Any CPU
-		{97C26894-8B79-A2B9-365C-1BC41F3F2262}.PlcSimCommands|Any CPU.ActiveCfg = PlcSimCommands|Any CPU
-		{97C26894-8B79-A2B9-365C-1BC41F3F2262}.PlcSimCommands|Any CPU.Build.0 = PlcSimCommands|Any CPU
-		{449B816E-2CB4-0571-E20D-25226ACD4421}.PlcSimCommands|Any CPU.ActiveCfg = Debug|Any CPU
-		{449B816E-2CB4-0571-E20D-25226ACD4421}.PlcSimCommands|Any CPU.Build.0 = Debug|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

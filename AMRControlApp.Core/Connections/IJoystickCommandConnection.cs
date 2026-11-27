@@ -3,7 +3,7 @@ namespace KionController.Core.Connections;
 /// <summary>Connection capability for an explicitly enabled joystick command channel.</summary>
 internal interface IJoystickCommandConnection
 {
-    bool JoystickCommandMode { get; }
+    bool JoystickConnected { get; }
     ushort? JoystickCommittedSequence { get; }
     bool JoystickCommittedDeadman { get; }
     Exception? JoystickCommandError { get; }

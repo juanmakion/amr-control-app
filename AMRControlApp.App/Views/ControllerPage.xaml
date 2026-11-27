@@ -49,15 +49,13 @@
         <controls:JoystickView x:Name="Joystick" Grid.Row="2" IsVisible="{Binding CanSendCommands}" IsActive="{Binding CanControl}" HorizontalOptions="Fill" VerticalOptions="Fill" MinimumHeightRequest="200" Moved="OnJoystickMoved" />
         <ScrollView Grid.Row="2" IsVisible="{Binding IsOpcUa}">
             <VerticalStackLayout Spacing="8">
-                <Label Text="JOYSTICK COMMANDS - intended for PLCSIM only" TextColor="Red" FontAttributes="Bold" IsVisible="{Binding JoystickCommandMode}" />
-                <Label Text="Joystick diagnostics only - no motion commands are sent" FontAttributes="Bold" IsVisible="{Binding IsReadOnlyOpcUa}" />
                 <controls:JoystickView x:Name="OpcUaJoystick" IsActive="{Binding CanUseDiagnosticJoystick}" HeightRequest="200" Moved="OnJoystickMoved" />
                 <Label Text="{Binding JoystickLinearPercent, StringFormat='Joystick linear output: {0:0.0}%'}" />
                 <Label Text="{Binding JoystickAngularPercent, StringFormat='Joystick angular output: {0:0.0}%'}" />
                 <Label Text="{Binding RequestedLinearSpeedText, StringFormat='ACA requested linear speed: {0}'}" />
                 <Label Text="{Binding RequestedAngularSpeedText, StringFormat='ACA requested angular speed: {0}'}" />
-                <Label Text="{Binding JoystickDeadmanText, StringFormat='ACA committed deadman: {0}'}" IsVisible="{Binding JoystickCommandMode}" />
-                <Label Text="{Binding JoystickSequenceText, StringFormat='ACA committed sequence: {0}'}" IsVisible="{Binding JoystickCommandMode}" />
+                <Label Text="{Binding JoystickDeadmanText, StringFormat='ACA committed deadman: {0}'}" />
+                <Label Text="{Binding JoystickSequenceText, StringFormat='ACA committed sequence: {0}'}" />
                 <Label Text="{Binding RemoteLinearSpeedText, StringFormat='PLC RemoteLinearSpeed: {0}'}" />
                 <Label Text="{Binding RemoteAngularSpeedText, StringFormat='PLC RemoteAngularSpeed: {0}'}" />
                 <Label Text="{Binding CommandFreshText, StringFormat='PLC ACACommandFresh: {0}'}" />

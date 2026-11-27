@@ -98,8 +98,6 @@ public sealed partial class OpcUaControllerConnection : IControllerConnection, I
 
     private void ValidateSettings()
     {
-        if (_settings.EnablePlcSimMotionCommands && !JoystickEnabled)
-            throw new InvalidOperationException("Joystick motion commands require a PlcSimCommands build and endpoint opc.tcp://192.168.100.2:4840.");
         if (!_settings.OpcUaAllowUnsecuredEndpoint)
             throw new InvalidOperationException("OPC UA SecurityMode None requires explicit permission; traffic and credentials may be unencrypted.");
         if (!Uri.TryCreate(_settings.OpcUaEndpointUrl, UriKind.Absolute, out var uri) ||
@@ -192,12 +190,11 @@ public sealed partial class OpcUaControllerConnection : IControllerConnection, I
                 foreach (var (field, value) in epoch.Pending) epoch.Snapshot = OpcUaMapping.Apply(epoch.Snapshot, field, value);
                 epoch.Pending.Clear();
             }
-            if (JoystickEnabled)
-            {
+            
                 await _joystickGate.WaitAsync(initialization.Token);
                 joystickGateHeld = true;
                 await InitializeEpochJoystickAsync(run, epoch, initialization.Token);
-            }
+            
             lock (_sync)
             {
                 initialization.Token.ThrowIfCancellationRequested();

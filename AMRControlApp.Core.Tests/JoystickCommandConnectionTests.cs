@@ -18,7 +18,7 @@ public class JoystickCommandConnectionTests
         public bool IsConnected => State == ControllerConnectionState.Connected;
         public bool SupportsDriveCommands => false;
         public event Action<ControllerConnectionState>? StateChanged;
-        public bool JoystickCommandMode => IsConnected;
+        public bool JoystickConnected => IsConnected;
         public ushort? JoystickCommittedSequence { get; private set; }
         public bool JoystickCommittedDeadman { get; private set; }
         public Exception? JoystickCommandError => null;
@@ -78,7 +78,7 @@ public class JoystickCommandConnectionTests
         var connection = new FakeConnection();
         await using var service = new ControllerService(new Factory(connection));
         await service.ConnectAsync(new ConnectionSettings("unused") { Type = ControllerConnectionType.OpcUa });
-        Assert.True(service.JoystickCommandMode);
+        
         var notifications = 0;
         service.JoystickDiagnosticsChanged += () => notifications++;
         await service.SetJoystickPageActiveAsync(true);
@@ -94,14 +94,13 @@ public class JoystickCommandConnectionTests
         await service.DisconnectAsync();
         connection.ReportCommit(43, false);
         Assert.Equal(1, notifications);
-        Assert.False(service.JoystickCommandMode);
+        
     }
 
     [Fact]
     public async Task Unavailable_command_capability_does_not_send_commands()
     {
-        await using var service = new ControllerService();
-        Assert.False(service.JoystickCommandMode);
+        await using var service = new ControllerService();        
         Assert.Throws<NotSupportedException>(() => service.SetJoystickCommand(1, 2, true));
         Assert.Throws<NotSupportedException>(() => { _ = service.SetJoystickPageActiveAsync(true); });
         await service.EndJoystickInteractionAsync();

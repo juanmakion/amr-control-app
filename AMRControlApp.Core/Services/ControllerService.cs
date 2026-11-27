@@ -56,7 +56,6 @@ public sealed class ControllerService : IAsyncDisposable
 
     /// <summary>Raised when the command channel diagnostics may have changed.</summary>
     public event Action? JoystickDiagnosticsChanged;
-    public bool JoystickCommandMode => (_connection as IJoystickCommandConnection)?.JoystickCommandMode == true;
     public ushort? JoystickCommittedSequence => (_connection as IJoystickCommandConnection)?.JoystickCommittedSequence;
     public bool JoystickCommittedDeadman => (_connection as IJoystickCommandConnection)?.JoystickCommittedDeadman == true;
     public Exception? JoystickCommandError => (_connection as IJoystickCommandConnection)?.JoystickCommandError;
@@ -72,8 +71,8 @@ public sealed class ControllerService : IAsyncDisposable
     public async Task ConnectAsync(ConnectionSettings s)
     {
         ArgumentNullException.ThrowIfNull(s);
-        if (s.EnablePlcSimMotionCommands && s.Type != ControllerConnectionType.OpcUa)
-            throw new InvalidOperationException("Joystick motion commands require an OPC UA connection, a PlcSimCommands build and endpoint opc.tcp://192.168.100.2:4840.");
+        if (s.Type != ControllerConnectionType.OpcUa)
+            throw new InvalidOperationException("Joystick motion commands require an OPC UA connection");
         await DisconnectAsync();
         ConnectionType = s.Type;
         LastControllerTelemetry = null;

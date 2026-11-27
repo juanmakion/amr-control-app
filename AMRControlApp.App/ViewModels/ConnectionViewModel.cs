@@ -18,13 +18,8 @@ public partial class ConnectionViewModel : ObservableObject
     [ObservableProperty] private string _endpointUrl = "opc.tcp://192.168.100.2:4840";
     [ObservableProperty] private string? _username;
     [ObservableProperty] private string? _password;
-    [ObservableProperty] private bool _allowUnsecuredEndpoint;
-    [ObservableProperty] private bool _enablePlcSimMotionCommands;
-#if PLCSIM_COMMANDS
-    public bool HasPlcSimCommandsBuild => true;
-#else
-    public bool HasPlcSimCommandsBuild => false;
-#endif
+    [ObservableProperty] private bool _allowUnsecuredEndpoint;    
+    
 
     [ObservableProperty] private string _host = Preferences.Default.Get("last_host", "192.168.0.231");
     [ObservableProperty] private int _port = Preferences.Default.Get("last_port", 5840);
@@ -58,15 +53,13 @@ public partial class ConnectionViewModel : ObservableObject
         PinnedThumbprint = value.PinnedThumbprint;
         EndpointUrl = value.OpcUaEndpointUrl ?? "opc.tcp://192.168.100.2:4840";
         Username = value.OpcUaUsername?? "UserRemote";
-        AllowUnsecuredEndpoint = value.OpcUaAllowUnsecuredEndpoint;
-        EnablePlcSimMotionCommands = false;
+        AllowUnsecuredEndpoint = value.OpcUaAllowUnsecuredEndpoint;        
         Password = null;
     }
 
     partial void OnConnectionTypeIndexChanged(int value)
     {
-        Password = null;
-        EnablePlcSimMotionCommands = false;
+        Password = null;        
     }
 
     [RelayCommand]
@@ -92,8 +85,7 @@ public partial class ConnectionViewModel : ObservableObject
                     OpcUaUsername = string.IsNullOrWhiteSpace(Username) ? null : Username.Trim(),
                     // TODO: Retrieve credentials through SecureStorage; never save this temporary password.
                     OpcUaPassword = Password,
-                    OpcUaAllowUnsecuredEndpoint = AllowUnsecuredEndpoint,
-                    EnablePlcSimMotionCommands = HasPlcSimCommandsBuild && EnablePlcSimMotionCommands,
+                    OpcUaAllowUnsecuredEndpoint = AllowUnsecuredEndpoint,                    
                     OpcUaPublishingInterval = SelectedKnown?.Type == ControllerConnectionType.OpcUa
                         ? SelectedKnown.OpcUaPublishingInterval : TimeSpan.FromMilliseconds(100),
                     OpcUaSamplingInterval = SelectedKnown?.Type == ControllerConnectionType.OpcUa

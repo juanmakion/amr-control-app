@@ -11,7 +11,7 @@ public partial class ControllerViewModel : ObservableObject
     private double _x, _y;
     private bool _joystickInteracting;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(CanUseDiagnosticJoystick), nameof(LinkText), nameof(LinearVelocityText), nameof(LifterHeightText), nameof(PlcConnectedText), nameof(RemoteStatusText), nameof(RemoteLinearSpeedText), nameof(RemoteAngularSpeedText), nameof(KinematicLimitsText), nameof(CommandFreshText), nameof(CanRequestControl), nameof(CanReleaseControl), nameof(JoystickCommandMode), nameof(IsReadOnlyOpcUa), nameof(ProtocolText))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(CanUseDiagnosticJoystick), nameof(LinkText), nameof(LinearVelocityText), nameof(LifterHeightText), nameof(PlcConnectedText), nameof(RemoteStatusText), nameof(RemoteLinearSpeedText), nameof(RemoteAngularSpeedText), nameof(KinematicLimitsText), nameof(CommandFreshText), nameof(CanRequestControl), nameof(CanReleaseControl), nameof(ProtocolText))]
     private LinkState _linkState;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl))]
@@ -24,14 +24,13 @@ public partial class ControllerViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SpeedText))] private short _actualSpeed;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SpeedText))] private short _actualRotation;
 
-    public bool IsOpcUa => _service.ConnectionType == ControllerConnectionType.OpcUa;
-    public bool JoystickCommandMode => _service.JoystickCommandMode;
-    public bool IsReadOnlyOpcUa => IsOpcUa && !JoystickCommandMode;
+    public bool IsOpcUa => _service.ConnectionType == ControllerConnectionType.OpcUa;    
+    
     public bool CanSendCommands => !IsOpcUa;
-    public string ProtocolText => IsOpcUa ? (JoystickCommandMode ? "OPC UA (PLCSIM commands)" : "OPC UA (ownership and read-only motion diagnostics)") : "TCP";
+    public string ProtocolText => IsOpcUa ? "OPC UA" : "TCP";
     public bool CanControl => _service.SupportsDriveCommands && LinkState == LinkState.Connected && !EStopActive;
     public bool CanUseDiagnosticJoystick => IsOpcUa && LinkState == LinkState.Connected &&
-        (!JoystickCommandMode || (RemoteStatus?.RemoteDriveEnabled == true && KinematicLimits?.MaxLinearSpeed is >= 0 && KinematicLimits?.MaxAngularSpeed is >= 0));
+        ((RemoteStatus?.RemoteDriveEnabled == true && KinematicLimits?.MaxLinearSpeed is >= 0 && KinematicLimits?.MaxAngularSpeed is >= 0));
     [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteStatusText), nameof(CanRequestControl), nameof(CanUseDiagnosticJoystick))]
     private ControllerRemoteControlState? _remoteStatus;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRequestControl), nameof(CanReleaseControl))]
@@ -191,7 +190,7 @@ public partial class ControllerViewModel : ObservableObject
         _joystickInteracting = interacting;
         _x = x; _y = y;
         Push(started);
-        if (JoystickCommandMode && !interacting)
+        if (!interacting)
         {
             try { await _service.EndJoystickInteractionAsync(); }
             catch (Exception ex) { ConnectionErrorText = $"Joystick stop failed: {ex.Message}"; }
@@ -208,7 +207,7 @@ public partial class ControllerViewModel : ObservableObject
         UpdateRequestedSpeeds();
         if (IsOpcUa)
         {
-            if (JoystickCommandMode && _joystickInteracting && CanUseDiagnosticJoystick &&
+            if ( _joystickInteracting && CanUseDiagnosticJoystick &&
                 RequestedLinearSpeed is { } linear && RequestedAngularSpeed is { } angular)
             {
                 try { _service.SetJoystickCommand(linear, angular, started); }
@@ -260,8 +259,7 @@ public partial class ControllerViewModel : ObservableObject
     }
 
     public async Task OnPageAppearingAsync()
-    {
-        if (!JoystickCommandMode) return;
+    {        
         try { await _service.SetJoystickPageActiveAsync(true); }
         catch (Exception ex) { ConnectionErrorText = $"Joystick publisher unavailable: {ex.Message}"; }
     }
@@ -271,7 +269,7 @@ public partial class ControllerViewModel : ObservableObject
         ResetJoystick();
         try
         {
-            if (JoystickCommandMode) await _service.SetJoystickPageActiveAsync(false);
+             await _service.SetJoystickPageActiveAsync(false);
         }
         catch (Exception ex) { ConnectionErrorText = $"Joystick stop failed: {ex.Message}"; }
         try { await _service.DisconnectAsync(); }

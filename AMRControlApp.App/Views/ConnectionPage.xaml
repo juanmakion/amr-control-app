@@ -63,13 +63,6 @@
                     <Label Text="Allow unsecured endpoint and untrusted certificate (development only)" VerticalOptions="Center" />
                 </HorizontalStackLayout>
                 <Label Text="Development connection. Certificate trust is not verified; messages and credentials may be unencrypted. Use only on an isolated test network." TextColor="DarkOrange" />
-                <VerticalStackLayout IsVisible="{Binding HasPlcSimCommandsBuild}" Spacing="6">
-                    <HorizontalStackLayout Spacing="10">
-                        <Switch IsToggled="{Binding EnablePlcSimMotionCommands}" />
-                        <Label Text="Enable PLCSIM motion commands" VerticalOptions="Center" />
-                    </HorizontalStackLayout>
-                    <Label Text="Only for isolated PLCSIM. The IP address does not verify server identity. Never connect this mode to a physical PLC." TextColor="Red" />
-                </VerticalStackLayout>
             </VerticalStackLayout>
 
             <Label Text="{Binding Error}" TextColor="Red" IsVisible="{Binding HasError}" />
