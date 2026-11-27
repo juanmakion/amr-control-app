@@ -19,7 +19,7 @@ public sealed class ControllerService : IAsyncDisposable
     private CancellationTokenSource? _supervisorCts;
     private Task? _sendLoop, _recvLoop, _supervisor;
     private Action<ControllerConnectionState>? _opcUaStateHandler;
-    private Action? _simulationDiagnosticsHandler;
+    private Action? _joystickDiagnosticsHandler;
 
     public ControllerService() : this(new ControllerConnectionFactory(), TimeProvider.System) { }
 
@@ -53,35 +53,27 @@ public sealed class ControllerService : IAsyncDisposable
     public event Action<ControllerIdentity>? ControllerIdentityReceived;
     public ControllerIdentity? LastControllerIdentity { get; private set; }
     public event Action<Exception>? ConnectionError;
-    /// <summary>Raised asynchronously when simulation diagnostics may have changed; re-read the properties.</summary>
-    public event Action? SimulationDiagnosticsChanged;
-    /// <summary>True only for a connected OPC UA simulation-capable configuration; not proof of server identity or PLC authorization.</summary>
-    public bool SimulationCommandMode => (_connection as ISimulationCommandConnection)?.SimulationCommandMode == true;
-    /// <summary>Last sequence successfully written, or null until a sequence write succeeds.</summary>
-    public ushort? SimulationCommittedSequence => (_connection as ISimulationCommandConnection)?.SimulationCommittedSequence;
-    /// <summary>Deadman in the last successfully committed sequence; false if none has committed. Not PLC acceptance.</summary>
-    public bool SimulationDeadman => (_connection as ISimulationCommandConnection)?.SimulationDeadman == true;
-    /// <summary>Most recent simulation setup or publishing error for this connection.</summary>
-    public Exception? SimulationLastError => (_connection as ISimulationCommandConnection)?.SimulationLastError;
 
-    public Task SetSimulationPageActiveAsync(bool active) =>
-        (_connection as ISimulationCommandConnection ?? throw new NotSupportedException("Simulation commands are unavailable."))
-            .SetSimulationPageActiveAsync(active);
-
-    /// <summary>Updates an existing interaction; use the overload with isNewInteraction to start one.</summary>
-    public void SetSimulationJoystick(short linear, short angular) => SetSimulationJoystick(linear, angular, false);
-    /// <summary>Pass true only on a fresh touch; updates must pass false. Values are PLC Int16 units.</summary>
-    public void SetSimulationJoystick(short linear, short angular, bool isNewInteraction) =>
-        (_connection as ISimulationCommandConnection ?? throw new NotSupportedException("Simulation commands are unavailable."))
-            .SetSimulationJoystick(linear, angular, isNewInteraction);
-    public Task EndSimulationJoystickAsync() =>
-        (_connection as ISimulationCommandConnection)?.EndSimulationJoystickAsync() ?? Task.CompletedTask;
+    /// <summary>Raised when the command channel diagnostics may have changed.</summary>
+    public event Action? JoystickDiagnosticsChanged;
+    public bool JoystickCommandMode => (_connection as IJoystickCommandConnection)?.JoystickCommandMode == true;
+    public ushort? JoystickCommittedSequence => (_connection as IJoystickCommandConnection)?.JoystickCommittedSequence;
+    public bool JoystickCommittedDeadman => (_connection as IJoystickCommandConnection)?.JoystickCommittedDeadman == true;
+    public Exception? JoystickCommandError => (_connection as IJoystickCommandConnection)?.JoystickCommandError;
+    public Task SetJoystickPageActiveAsync(bool active) =>
+        (_connection as IJoystickCommandConnection ?? throw new NotSupportedException("Joystick command channel is unavailable."))
+            .SetJoystickPageActiveAsync(active);
+    public void SetJoystickCommand(short linear, short angular, bool isNewInteraction) =>
+        (_connection as IJoystickCommandConnection ?? throw new NotSupportedException("Joystick command channel is unavailable."))
+            .SetJoystickCommand(linear, angular, isNewInteraction);
+    public Task EndJoystickInteractionAsync() =>
+        (_connection as IJoystickCommandConnection)?.EndJoystickInteractionAsync() ?? Task.CompletedTask;
 
     public async Task ConnectAsync(ConnectionSettings s)
     {
         ArgumentNullException.ThrowIfNull(s);
-        if (s.EnableSimulationMotionCommands && s.Type != ControllerConnectionType.OpcUa)
-            throw new InvalidOperationException("Simulation motion commands require an OPC UA connection, a Simulation build and endpoint opc.tcp://192.168.100.2:4840.");
+        if (s.EnablePlcSimMotionCommands && s.Type != ControllerConnectionType.OpcUa)
+            throw new InvalidOperationException("Joystick motion commands require an OPC UA connection, a PlcSimCommands build and endpoint opc.tcp://192.168.100.2:4840.");
         await DisconnectAsync();
         ConnectionType = s.Type;
         LastControllerTelemetry = null;
@@ -126,10 +118,14 @@ public sealed class ControllerService : IAsyncDisposable
 
         _connection = connection;
         _cts = cts;
-        if (connection is ISimulationCommandConnection simulation)
+        if (connection is IJoystickCommandConnection joystick)
         {
-            _simulationDiagnosticsHandler = () => { if (ReferenceEquals(_connection, connection)) SimulationDiagnosticsChanged?.Invoke(); };
-            simulation.SimulationDiagnosticsChanged += _simulationDiagnosticsHandler;
+            _joystickDiagnosticsHandler = () =>
+            {
+                if (!ReferenceEquals(_connection, connection)) return;
+                JoystickDiagnosticsChanged?.Invoke();
+            };
+            joystick.JoystickDiagnosticsChanged += _joystickDiagnosticsHandler;
         }
         lock (_lock)
         {
@@ -180,9 +176,9 @@ public sealed class ControllerService : IAsyncDisposable
         lock (_lock) _connection = null;
         if (connection is not null && _opcUaStateHandler is not null) connection.StateChanged -= _opcUaStateHandler;
         _opcUaStateHandler = null;
-        if (connection is ISimulationCommandConnection simulation && _simulationDiagnosticsHandler is not null)
-            simulation.SimulationDiagnosticsChanged -= _simulationDiagnosticsHandler;
-        _simulationDiagnosticsHandler = null;
+        if (connection is IJoystickCommandConnection joystick && _joystickDiagnosticsHandler is not null)
+            joystick.JoystickDiagnosticsChanged -= _joystickDiagnosticsHandler;
+        _joystickDiagnosticsHandler = null;
         try
         {
             if (connection is not null) await connection.DisposeAsync();

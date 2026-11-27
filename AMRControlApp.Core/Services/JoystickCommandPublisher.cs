@@ -57,7 +57,7 @@ public sealed class JoystickCommandPublisher : IAsyncDisposable
 
     private void NotifyDiagnostics() => ThreadPool.QueueUserWorkItem(_ =>
     {
-        try { DiagnosticsChanged?.Invoke(); } catch (Exception ex) { Trace.TraceWarning("Simulation diagnostics callback failed: {0}", ex.GetType().Name); }
+        try { DiagnosticsChanged?.Invoke(); } catch (Exception ex) { Trace.TraceWarning("Joystick diagnostics callback failed: {0}", ex.GetType().Name); }
     });
 
     public bool HasCommittedSequence { get { lock (_sync) return _hasCommittedSequence; } }

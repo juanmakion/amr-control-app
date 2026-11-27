@@ -11,7 +11,7 @@ public partial class ControllerViewModel : ObservableObject
     private double _x, _y;
     private bool _joystickInteracting;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(CanUseDiagnosticJoystick), nameof(LinkText), nameof(LinearVelocityText), nameof(LifterHeightText), nameof(PlcConnectedText), nameof(RemoteStatusText), nameof(RemoteLinearSpeedText), nameof(RemoteAngularSpeedText), nameof(KinematicLimitsText), nameof(CommandFreshText), nameof(CanRequestControl), nameof(CanReleaseControl), nameof(SimulationCommandMode), nameof(IsReadOnlyOpcUa), nameof(ProtocolText))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(CanUseDiagnosticJoystick), nameof(LinkText), nameof(LinearVelocityText), nameof(LifterHeightText), nameof(PlcConnectedText), nameof(RemoteStatusText), nameof(RemoteLinearSpeedText), nameof(RemoteAngularSpeedText), nameof(KinematicLimitsText), nameof(CommandFreshText), nameof(CanRequestControl), nameof(CanReleaseControl), nameof(JoystickCommandMode), nameof(IsReadOnlyOpcUa), nameof(ProtocolText))]
     private LinkState _linkState;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl))]
@@ -25,13 +25,13 @@ public partial class ControllerViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SpeedText))] private short _actualRotation;
 
     public bool IsOpcUa => _service.ConnectionType == ControllerConnectionType.OpcUa;
-    public bool SimulationCommandMode => _service.SimulationCommandMode;
-    public bool IsReadOnlyOpcUa => IsOpcUa && !SimulationCommandMode;
+    public bool JoystickCommandMode => _service.JoystickCommandMode;
+    public bool IsReadOnlyOpcUa => IsOpcUa && !JoystickCommandMode;
     public bool CanSendCommands => !IsOpcUa;
-    public string ProtocolText => IsOpcUa ? (SimulationCommandMode ? "OPC UA (PLCSIM commands)" : "OPC UA (ownership and read-only motion diagnostics)") : "TCP";
+    public string ProtocolText => IsOpcUa ? (JoystickCommandMode ? "OPC UA (PLCSIM commands)" : "OPC UA (ownership and read-only motion diagnostics)") : "TCP";
     public bool CanControl => _service.SupportsDriveCommands && LinkState == LinkState.Connected && !EStopActive;
     public bool CanUseDiagnosticJoystick => IsOpcUa && LinkState == LinkState.Connected &&
-        (!SimulationCommandMode || (RemoteStatus?.RemoteDriveEnabled == true && KinematicLimits?.MaxLinearSpeed is >= 0 && KinematicLimits?.MaxAngularSpeed is >= 0));
+        (!JoystickCommandMode || (RemoteStatus?.RemoteDriveEnabled == true && KinematicLimits?.MaxLinearSpeed is >= 0 && KinematicLimits?.MaxAngularSpeed is >= 0));
     [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteStatusText), nameof(CanRequestControl), nameof(CanUseDiagnosticJoystick))]
     private ControllerRemoteControlState? _remoteStatus;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRequestControl), nameof(CanReleaseControl))]
@@ -60,8 +60,8 @@ public partial class ControllerViewModel : ObservableObject
     public string RemoteLinearSpeedText => RemoteLinearSpeed is { } value ? $"{value} mm/s{StaleSuffix}" : "--";
     public string RemoteAngularSpeedText => RemoteAngularSpeed is { } value ? $"{value} mrad/s{StaleSuffix}" : "--";
     public string CommandFreshText => AcaCommandFresh is { } value ? YesNo(value) + StaleSuffix : "--";
-    public string SimulationSequenceText => _service.SimulationCommittedSequence?.ToString() ?? "--";
-    public string SimulationDeadmanText => YesNo(_service.SimulationDeadman);
+    public string JoystickSequenceText => _service.JoystickCommittedSequence?.ToString() ?? "--";
+    public string JoystickDeadmanText => YesNo(_service.JoystickCommittedDeadman);
     public string RequestedLinearSpeedText => RequestedLinearSpeed is { } value ? $"{value} mm/s" : "Unavailable (PLC limit missing or invalid)";
     public string RequestedAngularSpeedText => RequestedAngularSpeed is { } value ? $"{value} mrad/s" : "Unavailable (PLC limit missing or invalid)";
     public string KinematicLimitsText => KinematicLimits is not { } limits ? "Unavailable" :
@@ -107,7 +107,7 @@ public partial class ControllerViewModel : ObservableObject
         _service.ControllerTelemetryReceived += OnTelemetry;
         _service.ControllerIdentityReceived += OnIdentity;
         _service.ConnectionError += OnConnectionError;
-        _service.SimulationDiagnosticsChanged += OnSimulationDiagnosticsChanged;
+        _service.JoystickDiagnosticsChanged += OnJoystickDiagnosticsChanged;
         if (service.LastControllerIdentity is { } id) Plate = id.Plate;
         if (service.LastControllerTelemetry is { } t) ApplyTelemetry(t);
     }
@@ -118,14 +118,14 @@ public partial class ControllerViewModel : ObservableObject
 
     private void OnConnectionError(Exception error) => MainThread.BeginInvokeOnMainThread(() => ConnectionErrorText = error.Message);
 
-    private void OnSimulationDiagnosticsChanged() => MainThread.BeginInvokeOnMainThread(() =>
+    private void OnJoystickDiagnosticsChanged() => MainThread.BeginInvokeOnMainThread(() =>
     {
-        OnPropertyChanged(nameof(SimulationSequenceText));
-        OnPropertyChanged(nameof(SimulationDeadmanText));
-        if (_service.SimulationLastError is { } error)
+        OnPropertyChanged(nameof(JoystickSequenceText));
+        OnPropertyChanged(nameof(JoystickDeadmanText));
+        if (_service.JoystickCommandError is { } error)
         {
             ResetJoystick();
-            ConnectionErrorText = $"Simulation command failed: {error.Message}";
+            ConnectionErrorText = $"Joystick command failed: {error.Message}";
         }
     });
 
@@ -191,10 +191,10 @@ public partial class ControllerViewModel : ObservableObject
         _joystickInteracting = interacting;
         _x = x; _y = y;
         Push(started);
-        if (SimulationCommandMode && !interacting)
+        if (JoystickCommandMode && !interacting)
         {
-            try { await _service.EndSimulationJoystickAsync(); }
-            catch (Exception ex) { ConnectionErrorText = $"Simulation stop failed: {ex.Message}"; }
+            try { await _service.EndJoystickInteractionAsync(); }
+            catch (Exception ex) { ConnectionErrorText = $"Joystick stop failed: {ex.Message}"; }
         }
     }
 
@@ -208,11 +208,11 @@ public partial class ControllerViewModel : ObservableObject
         UpdateRequestedSpeeds();
         if (IsOpcUa)
         {
-            if (SimulationCommandMode && _joystickInteracting && CanUseDiagnosticJoystick &&
+            if (JoystickCommandMode && _joystickInteracting && CanUseDiagnosticJoystick &&
                 RequestedLinearSpeed is { } linear && RequestedAngularSpeed is { } angular)
             {
-                try { _service.SetSimulationJoystick(linear, angular, started); }
-                catch (Exception ex) { _joystickInteracting = false; ConnectionErrorText = $"Simulation command unavailable: {ex.Message}"; }
+                try { _service.SetJoystickCommand(linear, angular, started); }
+                catch (Exception ex) { _joystickInteracting = false; ConnectionErrorText = $"Joystick command unavailable: {ex.Message}"; }
             }
             return;
         }
@@ -261,9 +261,9 @@ public partial class ControllerViewModel : ObservableObject
 
     public async Task OnPageAppearingAsync()
     {
-        if (!SimulationCommandMode) return;
-        try { await _service.SetSimulationPageActiveAsync(true); }
-        catch (Exception ex) { ConnectionErrorText = $"Simulation publisher unavailable: {ex.Message}"; }
+        if (!JoystickCommandMode) return;
+        try { await _service.SetJoystickPageActiveAsync(true); }
+        catch (Exception ex) { ConnectionErrorText = $"Joystick publisher unavailable: {ex.Message}"; }
     }
 
     public async Task OnPageLeavingAsync()
@@ -271,9 +271,9 @@ public partial class ControllerViewModel : ObservableObject
         ResetJoystick();
         try
         {
-            if (SimulationCommandMode) await _service.SetSimulationPageActiveAsync(false);
+            if (JoystickCommandMode) await _service.SetJoystickPageActiveAsync(false);
         }
-        catch (Exception ex) { ConnectionErrorText = $"Simulation stop failed: {ex.Message}"; }
+        catch (Exception ex) { ConnectionErrorText = $"Joystick stop failed: {ex.Message}"; }
         try { await _service.DisconnectAsync(); }
         catch (Exception ex) { ConnectionErrorText = $"Disconnect failed: {ex.Message}"; }
         finally
@@ -282,7 +282,7 @@ public partial class ControllerViewModel : ObservableObject
             _service.ControllerTelemetryReceived -= OnTelemetry;
             _service.ControllerIdentityReceived -= OnIdentity;
             _service.ConnectionError -= OnConnectionError;
-            _service.SimulationDiagnosticsChanged -= OnSimulationDiagnosticsChanged;
+            _service.JoystickDiagnosticsChanged -= OnJoystickDiagnosticsChanged;
         }
     }
 }

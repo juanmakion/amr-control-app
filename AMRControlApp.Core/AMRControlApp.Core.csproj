@@ -6,8 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(Configuration)' == 'Simulation'">
-    <DefineConstants>$(DefineConstants);SIMULATION</DefineConstants>
+  <PropertyGroup Condition="'$(Configuration)' == 'PlcSimCommands'">
+    <DefineConstants>$(DefineConstants);PLCSIM_COMMANDS</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

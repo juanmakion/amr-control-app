@@ -12,8 +12,8 @@ internal interface IOpcUaSession : IAsyncDisposable
     event Action? Lost;
     Task<IReadOnlyList<ReferenceDescription>> BrowseAsync(NodeId node, CancellationToken token);
     Task<IReadOnlyList<DataValue>> ReadAsync(OpcUaNodeSet nodes, CancellationToken token);
-    Task<DataValue> ReadSimulationValueAsync(NodeId node, CancellationToken token) => throw new NotSupportedException();
-    Task WriteSimulationValueAsync(NodeId node, Variant value, CancellationToken token) => throw new NotSupportedException();
+    Task<DataValue> ReadCommandValueAsync(NodeId node, CancellationToken token) => throw new NotSupportedException();
+    Task WriteCommandValueAsync(NodeId node, Variant value, CancellationToken token) => throw new NotSupportedException();
     Task WriteHeartbeatAsync(NodeId node, int value, CancellationToken token);
     Task WriteControlRequestAsync(NodeId node, bool value, CancellationToken token);
     Task<IOpcUaSubscription> SubscribeAsync(OpcUaNodeSet nodes, ConnectionSettings settings, Action<OpcUaField, DataValue> changed, Action lost, CancellationToken token);
@@ -60,8 +60,8 @@ internal static class OpcUaMapping
     internal static async Task<OpcUaNodeSet> ResolveAsync(IOpcUaSession session, CancellationToken token)
     {
         var rootChildren = await session.BrowseAsync(Root, token);
-        var simulation = Find(rootChildren, "AMRSimulation", session.NamespaceUris);
-        var children = await session.BrowseAsync(simulation, token);
+        var telemetry = Find(rootChildren, "AMRSimulation", session.NamespaceUris);
+        var children = await session.BrowseAsync(telemetry, token);
         var connected = Find(children, "Connected", session.NamespaceUris);
         var velocity = Find(children, "ActualLinearVelocity", session.NamespaceUris);
         var height = Find(children, "LifterActualHeight", session.NamespaceUris);
@@ -331,18 +331,18 @@ internal sealed class SdkOpcUaSession : IOpcUaSession
         return (DataValue[]?)result.Results ?? [];
     }
 
-    public async Task<DataValue> ReadSimulationValueAsync(NodeId node, CancellationToken token)
+    public async Task<DataValue> ReadCommandValueAsync(NodeId node, CancellationToken token)
     {
         ReadValueId[] request = [new() { NodeId = node, AttributeId = Attributes.Value }];
         var result = await _session.ReadAsync(null, 0, TimestampsToReturn.Neither, request, token);
         var values = (DataValue[]?)result.Results;
         if (result.ResponseHeader is null || !StatusCode.IsGood(result.ResponseHeader.ServiceResult) || values is null || values.Length != 1)
-            throw new InvalidDataException("OPC UA simulation command read failed.");
+            throw new InvalidDataException("OPC UA joystick command read failed.");
         return values[0];
     }
 
-    public Task WriteSimulationValueAsync(NodeId node, Variant value, CancellationToken token) =>
-        WriteValueAsync(node, value, "simulation command", token);
+    public Task WriteCommandValueAsync(NodeId node, Variant value, CancellationToken token) =>
+        WriteValueAsync(node, value, "joystick command", token);
 
     public Task WriteHeartbeatAsync(NodeId node, int value, CancellationToken token) =>
         WriteValueAsync(node, Variant.From(value), "ACAHeartbeat", token);

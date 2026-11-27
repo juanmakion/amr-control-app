@@ -13,9 +13,9 @@ public sealed record ConnectionSettings(
     public string? OpcUaEndpointUrl { get; init; } = "opc.tcp://192.168.100.2:4840";
     public string? OpcUaUsername { get; init; }
 
-    /// <summary>Non-persistent opt-in for simulation motion commands.</summary>
+    /// <summary>Non-persistent opt-in for joystick motion commands.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool EnableSimulationMotionCommands { get; init; }
+    public bool EnablePlcSimMotionCommands { get; init; }
 
     /// <summary>Development-only opt-in to an endpoint with no message security.</summary>
     public bool OpcUaAllowUnsecuredEndpoint { get; init; }

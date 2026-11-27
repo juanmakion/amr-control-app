@@ -153,7 +153,7 @@ public class OpcUaHeartbeatTests
     }
 
     [Fact]
-    public async Task Missing_heartbeat_is_not_satisfied_by_simulation_node()
+    public async Task Missing_heartbeat_is_not_satisfied_by_telemetry_node()
     {
         var session = new OpcUaConnectionTests.FakeSession();
         session.Children = [.. session.Children, session.RemoteChildren.Last()];

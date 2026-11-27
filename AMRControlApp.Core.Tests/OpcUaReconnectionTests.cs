@@ -114,7 +114,7 @@ public class OpcUaReconnectionTests
         (await delay.NextAsync()).Release();
         var snapshot = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.Equal((false, 31f, 42f), (snapshot.PlcConnected, snapshot.ActualLinearVelocity, snapshot.LifterActualHeightMm));
-        Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), second.SimulationId, second.RemoteId }, second.Browsed);
+        Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), second.TelemetryId, second.RemoteId }, second.Browsed);
         Assert.Equal(new OpcUaNodeSet(second.Id("Connected"), second.Id("ActualLinearVelocity"), second.Id("LifterActualHeight"),
             OpcUaRemoteTestData.Nodes(second.RemoteNodeId)), second.Nodes);
         Assert.Equal(second.RemoteState, snapshot.RemoteControl);
@@ -402,7 +402,7 @@ public class OpcUaReconnectionTests
     private sealed class SessionDouble(string name) : IOpcUaSession
     {
         public NamespaceTable NamespaceUris { get; } = new();
-        public NodeId SimulationId => Id("AMRSimulation");
+        public NodeId TelemetryId => Id("AMRSimulation");
         public NodeId RemoteId => Id("AMRRemoteControl");
         public NodeId Id(string field) => new($"{name}-{field}", 4);
         public NodeId RemoteNodeId(string field) => new($"{name}-remote-{field}", 5);
@@ -450,7 +450,7 @@ public class OpcUaReconnectionTests
                 return OpcUaRemoteTestData.Names.Append("ACAHeartbeat").Append("ACAControlRequest").Select(field => new ReferenceDescription
                 { BrowseName = new QualifiedName(field, 5), NodeId = RemoteNodeId(field) }).ToArray();
             }
-            Assert.Equal(SimulationId, node);
+            Assert.Equal(TelemetryId, node);
             return MissingHeight ? [Reference("Connected"), Reference("ActualLinearVelocity")] :
                 [Reference("Connected"), Reference("ActualLinearVelocity"), Reference("LifterActualHeight")];
         }

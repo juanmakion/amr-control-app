@@ -71,7 +71,7 @@ public class OpcUaConnectionTests
     }
 
     [Fact]
-    public async Task Missing_simulation_is_descriptive_and_cleans_up()
+    public async Task Missing_telemetry_interface_is_descriptive_and_cleans_up()
     {
         var fake = new FakeSession { Root = [] };
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
@@ -419,28 +419,28 @@ public class OpcUaConnectionTests
         public ReferenceDescription[] Children { get; set; } = [Reference("Connected"), Reference("ActualLinearVelocity"), Reference("LifterActualHeight")];
         public ReferenceDescription[] RemoteChildren { get; set; } = OpcUaRemoteTestData.Names.Append("ACAHeartbeat").Append("ACAControlRequest").Select(Reference).ToArray();
         public List<NodeId> Browsed { get; } = [];
-        public Dictionary<string, DataValue> SimulationValues { get; } = new()
+        public Dictionary<string, DataValue> CommandValues { get; } = new()
         {
             ["ACACommandLinearSpeed"] = new(Variant.From((short)0)),
             ["ACACommandAngularSpeed"] = new(Variant.From((short)0)),
             ["ACADeadman"] = new(Variant.From(false)),
             ["ACACommandSequence"] = new(Variant.From((ushort)0))
         };
-        public System.Collections.Concurrent.ConcurrentQueue<(string Name, object? Value)> SimulationWrites { get; } = new();
-        public Task<DataValue> ReadSimulationValueAsync(NodeId node, CancellationToken token)
+        public System.Collections.Concurrent.ConcurrentQueue<(string Name, object? Value)> CommandWrites { get; } = new();
+        public Task<DataValue> ReadCommandValueAsync(NodeId node, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            return Task.FromResult(SimulationValues[node.IdentifierAsString[5..]]);
+            return Task.FromResult(CommandValues[node.IdentifierAsString[5..]]);
         }
-        public Func<string, Variant, CancellationToken, Task>? OnSimulationWrite { get; set; }
-        public Task WriteSimulationValueAsync(NodeId node, Variant value, CancellationToken token)
+        public Func<string, Variant, CancellationToken, Task>? OnCommandWrite { get; set; }
+        public Task WriteCommandValueAsync(NodeId node, Variant value, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             var name = node.IdentifierAsString[5..];
-            SimulationWrites.Enqueue((name, value.AsBoxedObject()));
-            return OnSimulationWrite?.Invoke(name, value, token) ?? Task.CompletedTask;
+            CommandWrites.Enqueue((name, value.AsBoxedObject()));
+            return OnCommandWrite?.Invoke(name, value, token) ?? Task.CompletedTask;
         }
-        public void AddSimulationNodes() => RemoteChildren = [.. RemoteChildren, .. SimulationValues.Keys.Select(Reference)];
+        public void AddCommandNodes() => RemoteChildren = [.. RemoteChildren, .. CommandValues.Keys.Select(Reference)];
         public int Reads { get; private set; }
         public int Disposed { get; private set; }
         public bool BlockReads { get; set; }

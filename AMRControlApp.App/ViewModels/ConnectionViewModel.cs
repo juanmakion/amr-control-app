@@ -19,11 +19,11 @@ public partial class ConnectionViewModel : ObservableObject
     [ObservableProperty] private string? _username;
     [ObservableProperty] private string? _password;
     [ObservableProperty] private bool _allowUnsecuredEndpoint;
-    [ObservableProperty] private bool _enableSimulationMotionCommands;
-#if SIMULATION
-    public bool HasSimulationProfile => true;
+    [ObservableProperty] private bool _enablePlcSimMotionCommands;
+#if PLCSIM_COMMANDS
+    public bool HasPlcSimCommandsBuild => true;
 #else
-    public bool HasSimulationProfile => false;
+    public bool HasPlcSimCommandsBuild => false;
 #endif
 
     [ObservableProperty] private string _host = Preferences.Default.Get("last_host", "192.168.0.231");
@@ -57,16 +57,16 @@ public partial class ConnectionViewModel : ObservableObject
         UseTls = value.UseTls;
         PinnedThumbprint = value.PinnedThumbprint;
         EndpointUrl = value.OpcUaEndpointUrl ?? "opc.tcp://192.168.100.2:4840";
-        Username = value.OpcUaUsername;
+        Username = value.OpcUaUsername?? "UserRemote";
         AllowUnsecuredEndpoint = value.OpcUaAllowUnsecuredEndpoint;
-        EnableSimulationMotionCommands = false;
+        EnablePlcSimMotionCommands = false;
         Password = null;
     }
 
     partial void OnConnectionTypeIndexChanged(int value)
     {
         Password = null;
-        EnableSimulationMotionCommands = false;
+        EnablePlcSimMotionCommands = false;
     }
 
     [RelayCommand]
@@ -93,7 +93,7 @@ public partial class ConnectionViewModel : ObservableObject
                     // TODO: Retrieve credentials through SecureStorage; never save this temporary password.
                     OpcUaPassword = Password,
                     OpcUaAllowUnsecuredEndpoint = AllowUnsecuredEndpoint,
-                    EnableSimulationMotionCommands = HasSimulationProfile && EnableSimulationMotionCommands,
+                    EnablePlcSimMotionCommands = HasPlcSimCommandsBuild && EnablePlcSimMotionCommands,
                     OpcUaPublishingInterval = SelectedKnown?.Type == ControllerConnectionType.OpcUa
                         ? SelectedKnown.OpcUaPublishingInterval : TimeSpan.FromMilliseconds(100),
                     OpcUaSamplingInterval = SelectedKnown?.Type == ControllerConnectionType.OpcUa

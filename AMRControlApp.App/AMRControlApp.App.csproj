@@ -11,7 +11,7 @@
 		<SingleProject>true</SingleProject>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<Configurations>Debug;Release;Simulation</Configurations>
+		<Configurations>Debug;Release;PlcSimCommands</Configurations>
 				<NoWarn>$(NoWarn);MVVMTK0045</NoWarn>
 
 		<MauiXamlInflator>SourceGen</MauiXamlInflator>
@@ -34,8 +34,8 @@
 		<TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
 	</PropertyGroup>
 
-	<PropertyGroup Condition="'$(Configuration)' == 'Simulation'">
-		<DefineConstants>$(DefineConstants);SIMULATION</DefineConstants>
+	<PropertyGroup Condition="'$(Configuration)' == 'PlcSimCommands'">
+		<DefineConstants>$(DefineConstants);PLCSIM_COMMANDS</DefineConstants>
 	</PropertyGroup>
 
 	<ItemGroup>

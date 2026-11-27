@@ -14,7 +14,7 @@ public class OpcUaRemoteContractTests
     };
 
     [Fact]
-    public async Task Missing_remote_interface_fails_even_if_remote_nodes_exist_in_simulation()
+    public async Task Missing_remote_interface_fails_even_if_remote_nodes_exist_in_telemetry()
     {
         var session = new OpcUaConnectionTests.FakeSession();
         session.Root = session.Root.Where(reference => reference.BrowseName.Name != "AMRRemoteControl").ToArray();
@@ -46,7 +46,7 @@ public class OpcUaRemoteContractTests
     [InlineData("MaxAngularDeceleration")]
     [InlineData("ACACommandFresh")]
     [InlineData("ACAControlRequest")]
-    public async Task Missing_remote_node_is_descriptive_and_never_falls_back_to_simulation(string missing)
+    public async Task Missing_remote_node_is_descriptive_and_never_falls_back_to_telemetry(string missing)
     {
         var session = new OpcUaConnectionTests.FakeSession();
         session.Children = [.. session.Children, .. session.RemoteChildren];
@@ -74,7 +74,7 @@ public class OpcUaRemoteContractTests
     }
 
     [Fact]
-    public async Task Initial_remote_snapshot_and_remote_changes_preserve_simulation_values()
+    public async Task Initial_remote_snapshot_and_remote_changes_preserve_telemetry_values()
     {
         var session = new OpcUaConnectionTests.FakeSession();
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session));
@@ -89,9 +89,9 @@ public class OpcUaRemoteContractTests
         var fault = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
         Assert.Equal(owner.RemoteControl! with { RemoteFault = true }, fault.RemoteControl);
         session.Change(OpcUaField.Connected, new DataValue(Variant.From(false)));
-        var simulation = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
-        Assert.Equal(fault.RemoteControl, simulation.RemoteControl);
-        Assert.False(simulation.PlcConnected);
+        var telemetry = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal(fault.RemoteControl, telemetry.RemoteControl);
+        Assert.False(telemetry.PlcConnected);
     }
 
     [Fact]
