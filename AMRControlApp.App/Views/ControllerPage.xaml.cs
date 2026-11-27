@@ -37,6 +37,12 @@ public partial class ControllerPage : ContentPage
         OpcUaJoystick.Release();
     }
 
+    private void OnJoystickAreaSizeChanged(object? sender, EventArgs e)
+    {
+        if (JoystickArea.Width > 0)
+            JoystickArea.HeightRequest = Math.Clamp(JoystickArea.Width, 200, 420);
+    }
+
     private async void OnJoystickMoved(object? sender, JoystickMovedEventArgs e) =>
         await _vm.OnJoystickAsync(e.X, e.Y, e.Interacting, e.Started);
 }

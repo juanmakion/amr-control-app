@@ -11,7 +11,7 @@ public partial class ControllerViewModel : ObservableObject
     private double _x, _y;
     private bool _joystickInteracting;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(CanUseDiagnosticJoystick), nameof(LinkText), nameof(LinearVelocityText), nameof(LifterHeightText), nameof(PlcConnectedText), nameof(RemoteStatusText), nameof(RemoteLinearSpeedText), nameof(RemoteAngularSpeedText), nameof(KinematicLimitsText), nameof(CommandFreshText), nameof(CanRequestControl), nameof(CanReleaseControl), nameof(ProtocolText))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(CanUseDiagnosticJoystick), nameof(LinkText), nameof(LinearVelocityText), nameof(LifterHeightText), nameof(PlcConnectedText), nameof(RemoteStatusText), nameof(OperatingModeText), nameof(RemoteLinearSpeedText), nameof(RemoteAngularSpeedText), nameof(KinematicLimitsText), nameof(CommandFreshText), nameof(CanRequestControl), nameof(CanReleaseControl), nameof(ProtocolText))]
     private LinkState _linkState;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl))]
@@ -31,12 +31,13 @@ public partial class ControllerViewModel : ObservableObject
     public bool CanControl => _service.SupportsDriveCommands && LinkState == LinkState.Connected && !EStopActive;
     public bool CanUseDiagnosticJoystick => IsOpcUa && LinkState == LinkState.Connected &&
         ((RemoteStatus?.RemoteDriveEnabled == true && KinematicLimits?.MaxLinearSpeed is >= 0 && KinematicLimits?.MaxAngularSpeed is >= 0));
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteStatusText), nameof(CanRequestControl), nameof(CanUseDiagnosticJoystick))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteStatusText), nameof(OperatingModeText), nameof(CanRequestControl), nameof(CanUseDiagnosticJoystick))]
     private ControllerRemoteControlState? _remoteStatus;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRequestControl), nameof(CanReleaseControl))]
     private bool _ownershipBusy;
     public bool CanRequestControl => IsOpcUa && LinkState == LinkState.Connected && !OwnershipBusy && RemoteStatus?.ACACommunicationOk == true;
     public bool CanReleaseControl => IsOpcUa && LinkState == LinkState.Connected && !OwnershipBusy;
+    public string OperatingModeText => RemoteStatus is { } status ? $"Mode: {status.OperatingMode}{StaleSuffix}" : "Mode: --";
     public string RemoteStatusText => RemoteStatus is not { } status ? "PLC ownership status unavailable" :
         $"PLC ownership status{StaleSuffix}\nControlOwner: {status.ControlOwner}\nACAControlAccepted: {YesNo(status.ACAControlAccepted)}\nACAControlActive: {YesNo(status.ACAControlActive)}\nACACommunicationOk: {YesNo(status.ACACommunicationOk)}\nRemoteDriveEnabled: {YesNo(status.RemoteDriveEnabled)}\nSafetyOk: {YesNo(status.SafetyOk)}\nOperatingMode: {status.OperatingMode}\nRemoteFault: {YesNo(status.RemoteFault)}";
     private static string YesNo(bool value) => value ? "Yes" : "No";
@@ -61,8 +62,8 @@ public partial class ControllerViewModel : ObservableObject
     public string CommandFreshText => AcaCommandFresh is { } value ? YesNo(value) + StaleSuffix : "--";
     public string JoystickSequenceText => _service.JoystickCommittedSequence?.ToString() ?? "--";
     public string JoystickDeadmanText => YesNo(_service.JoystickCommittedDeadman);
-    public string RequestedLinearSpeedText => RequestedLinearSpeed is { } value ? $"{value} mm/s" : "Unavailable (PLC limit missing or invalid)";
-    public string RequestedAngularSpeedText => RequestedAngularSpeed is { } value ? $"{value} mrad/s" : "Unavailable (PLC limit missing or invalid)";
+    public string RequestedLinearSpeedText => RequestedLinearSpeed is { } value ? $"{value} mm/s" : "-- (PLC limit unavailable)";
+    public string RequestedAngularSpeedText => RequestedAngularSpeed is { } value ? $"{value} mrad/s" : "-- (PLC limit unavailable)";
     public string KinematicLimitsText => KinematicLimits is not { } limits ? "Unavailable" :
         $"Max linear speed: {FormatLimit(limits.MaxLinearSpeed, "mm/s")}\n" +
         $"Max angular speed: {FormatLimit(limits.MaxAngularSpeed, "mrad/s")}\n" +
