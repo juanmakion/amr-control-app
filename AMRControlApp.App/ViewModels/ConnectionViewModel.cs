@@ -16,7 +16,7 @@ public partial class ConnectionViewModel : ObservableObject
     public bool IsTcp => ConnectionTypeIndex == 0;
     public bool IsOpcUa => ConnectionTypeIndex == 1;
     [ObservableProperty] private string _endpointUrl = "opc.tcp://192.168.100.2:4840";
-    [ObservableProperty] private string? _username;
+    [ObservableProperty] private string? _username = "UserRemote";
     [ObservableProperty] private string? _password;
     [ObservableProperty] private bool _allowUnsecuredEndpoint;    
     

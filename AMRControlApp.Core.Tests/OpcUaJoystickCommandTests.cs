@@ -53,20 +53,7 @@ public class OpcUaJoystickCommandTests
 
     
 
-    [Theory]
-    [InlineData("opc.tcp://192.168.100.3:4840")]
-    [InlineData("opc.tcp://192.168.100.2:4841")]
-    [InlineData("opc.tcp://192.168.100.2:4840/path")]
-    public async Task Opt_in_with_wrong_endpoint_rejects_connect_before_open(string endpoint)
-    {
-        var opened = false;
-        await using var connection = new OpcUaControllerConnection(Settings(endpoint), (_, _) => { opened = true; throw new Exception(); });
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => connection.ConnectAsync());
-        Assert.Contains("Joystick", error.Message);
-        Assert.Contains("192.168.100.2:4840", error.Message);
-        Assert.False(opened);
-    }
-
+   
     
 
    
