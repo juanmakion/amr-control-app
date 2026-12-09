@@ -1,4 +1,4 @@
-ï»¿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KionController.Core.Connections;
 using KionController.Core.Services;
@@ -37,7 +37,7 @@ public partial class ControllerViewModel : ObservableObject
     private bool _ownershipBusy;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ControlButtonText), nameof(CanToggleControl))]
     private bool _controlRequested;
-    public bool CanRequestControl => IsOpcUa && LinkState == LinkState.Connected && !OwnershipBusy && RemoteStatus?.ACACommunicationOk == true;
+    public bool CanRequestControl => IsOpcUa && LinkState == LinkState.Connected && !OwnershipBusy && RemoteStatus?.CommunicationOk == true;
     public bool CanReleaseControl => IsOpcUa && LinkState == LinkState.Connected && !OwnershipBusy;
     public bool ControlGranted => LinkState == LinkState.Connected && RemoteStatus is { ACAControlAccepted: true, ACAControlActive: true };
     public string ControlStatusText => LinkState != LinkState.Connected || RemoteStatus is null ? "CONTROL: --" : ControlGranted ? "CONTROL: YES" : "CONTROL: NO";
@@ -49,7 +49,7 @@ public partial class ControllerViewModel : ObservableObject
         ? $"Mode: {status.OperatingMode}: {status.OperatingMode switch { 0 => "None", 1 => "Auto", 2 => "Maintenance", 3 => "MBR", _ => "Unknown" }}{StaleSuffix}"
         : "Mode: --";
     public string RemoteStatusText => RemoteStatus is not { } status ? "PLC ownership status unavailable" :
-        $"PLC ownership status{StaleSuffix}\nControlOwner: {status.ControlOwner}\nACAControlAccepted: {YesNo(status.ACAControlAccepted)}\nACAControlActive: {YesNo(status.ACAControlActive)}\nACACommunicationOk: {YesNo(status.ACACommunicationOk)}\nRemoteDriveEnabled: {YesNo(status.RemoteDriveEnabled)}\nSafetyOk: {YesNo(status.SafetyOk)}\nOperatingMode: {status.OperatingMode}\nRemoteFault: {YesNo(status.RemoteFault)}";
+        $"PLC ownership status{StaleSuffix}\nControlOwner: {status.ControlOwner}\nACAControlAccepted: {YesNo(status.ACAControlAccepted)}\nACAControlActive: {YesNo(status.ACAControlActive)}\nCommunicationOk: {YesNo(status.CommunicationOk)}\nRemoteDriveEnabled: {YesNo(status.RemoteDriveEnabled)}\nSafetyOk: {YesNo(status.SafetyOk)}\nOperatingMode: {status.OperatingMode}\nRemoteFault: {YesNo(status.RemoteFault)}";
     private static string YesNo(bool value) => value ? "Yes" : "No";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(LinearVelocityText))] private float? _actualLinearVelocity;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(LifterHeightText))] private float? _lifterActualHeightMm;
@@ -77,10 +77,10 @@ public partial class ControllerViewModel : ObservableObject
     public string KinematicLimitsText => KinematicLimits is not { } limits ? "Unavailable" :
         $"Max linear speed: {FormatLimit(limits.MaxLinearSpeed, "mm/s")}\n" +
         $"Max angular speed: {FormatLimit(limits.MaxAngularSpeed, "mrad/s")}\n" +
-        $"Max linear acceleration: {FormatLimit(limits.MaxLinearAcceleration, "mm/sÂ²")}\n" +
-        $"Max linear deceleration: {FormatLimit(limits.MaxLinearDeceleration, "mm/sÂ²")}\n" +
-        $"Max angular acceleration: {FormatLimit(limits.MaxAngularAcceleration, "mrad/sÂ²")}\n" +
-        $"Max angular deceleration: {FormatLimit(limits.MaxAngularDeceleration, "mrad/sÂ²")}";
+        $"Max linear acceleration: {FormatLimit(limits.MaxLinearAcceleration, "mm/s²")}\n" +
+        $"Max linear deceleration: {FormatLimit(limits.MaxLinearDeceleration, "mm/s²")}\n" +
+        $"Max angular acceleration: {FormatLimit(limits.MaxAngularAcceleration, "mrad/s²")}\n" +
+        $"Max angular deceleration: {FormatLimit(limits.MaxAngularDeceleration, "mrad/s²")}";
     private string FormatLimit(short? value, string unit) => value is { } number ? $"{number} {unit}{StaleSuffix}" : "--";
     public bool HasConnectionError => !string.IsNullOrEmpty(ConnectionErrorText);
 

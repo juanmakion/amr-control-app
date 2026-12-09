@@ -20,10 +20,10 @@ internal interface IOpcUaSession : IAsyncDisposable
 }
 
 internal sealed record OpcUaRemoteNodeSet(NodeId ControlOwner, NodeId ACAControlAccepted, NodeId ACAControlActive,
-    NodeId ACACommunicationOk, NodeId RemoteDriveEnabled, NodeId SafetyOk, NodeId OperatingMode, NodeId RemoteFault,
+    NodeId CommunicationOk, NodeId RemoteDriveEnabled, NodeId SafetyOk, NodeId OperatingMode, NodeId RemoteFault,
     NodeId RemoteLinearSpeed, NodeId RemoteAngularSpeed, NodeId MaxLinearSpeed, NodeId MaxAngularSpeed,
     NodeId MaxLinearAcceleration, NodeId MaxLinearDeceleration, NodeId MaxAngularAcceleration, NodeId MaxAngularDeceleration,
-    NodeId ACACommandFresh, NodeId ACAHeartbeat, NodeId ACAControlRequest);
+    NodeId ACACommandFresh, NodeId CommunicationHeartbeat, NodeId ACAControlRequest);
 
 internal sealed record OpcUaNodeSet(NodeId Connected, NodeId ActualLinearVelocity, NodeId LifterActualHeight,
     OpcUaRemoteNodeSet Remote)
@@ -36,7 +36,7 @@ internal sealed record OpcUaNodeSet(NodeId Connected, NodeId ActualLinearVelocit
         (OpcUaField.ControlOwner, Remote.ControlOwner),
         (OpcUaField.ACAControlAccepted, Remote.ACAControlAccepted),
         (OpcUaField.ACAControlActive, Remote.ACAControlActive),
-        (OpcUaField.ACACommunicationOk, Remote.ACACommunicationOk),
+        (OpcUaField.CommunicationOk, Remote.CommunicationOk),
         (OpcUaField.RemoteDriveEnabled, Remote.RemoteDriveEnabled),
         (OpcUaField.SafetyOk, Remote.SafetyOk),
         (OpcUaField.OperatingMode, Remote.OperatingMode),
@@ -67,11 +67,13 @@ internal static class OpcUaMapping
         var height = Find(children, "LifterActualHeight", session.NamespaceUris);
         var remote = Find(rootChildren, "AMRRemoteControl", session.NamespaceUris);
         var remoteChildren = await session.BrowseAsync(remote, token);
+        var communication = Find(remoteChildren, "Communication", session.NamespaceUris);
+        var communicationChildren = await session.BrowseAsync(communication, token);
         return new(connected, velocity, height, new OpcUaRemoteNodeSet(
             Find(remoteChildren, "ControlOwner", session.NamespaceUris),
             Find(remoteChildren, "ACAControlAccepted", session.NamespaceUris),
             Find(remoteChildren, "ACAControlActive", session.NamespaceUris),
-            Find(remoteChildren, "ACACommunicationOk", session.NamespaceUris),
+            Find(communicationChildren, "Ok", session.NamespaceUris),
             Find(remoteChildren, "RemoteDriveEnabled", session.NamespaceUris),
             Find(remoteChildren, "SafetyOk", session.NamespaceUris),
             Find(remoteChildren, "OperatingMode", session.NamespaceUris),
@@ -85,7 +87,7 @@ internal static class OpcUaMapping
             Find(remoteChildren, "MaxAngularAcceleration", session.NamespaceUris),
             Find(remoteChildren, "MaxAngularDeceleration", session.NamespaceUris),
             Find(remoteChildren, "ACACommandFresh", session.NamespaceUris),
-            Find(remoteChildren, "ACAHeartbeat", session.NamespaceUris),
+            Find(communicationChildren, "Heartbeat", session.NamespaceUris),
             Find(remoteChildren, "ACAControlRequest", session.NamespaceUris)));
     }
 
@@ -115,7 +117,7 @@ internal static class OpcUaMapping
         {
             RemoteControl = new ControllerRemoteControlState(
                 ReadByte(values[3], "ControlOwner"), ReadBoolean(values[4], "ACAControlAccepted"),
-                ReadBoolean(values[5], "ACAControlActive"), ReadBoolean(values[6], "ACACommunicationOk"),
+                ReadBoolean(values[5], "ACAControlActive"), ReadBoolean(values[6], "Communication/Ok"),
                 ReadBoolean(values[7], "RemoteDriveEnabled"), ReadBoolean(values[8], "SafetyOk"),
                 ReadByte(values[9], "OperatingMode"), ReadBoolean(values[10], "RemoteFault")),
             RemoteLinearSpeed = ReadInt16(values[11], "RemoteLinearSpeed"),
@@ -190,7 +192,7 @@ internal static class OpcUaMapping
             OpcUaField.ControlOwner => remote with { ControlOwner = ReadByte(value, field.ToString()) },
             OpcUaField.ACAControlAccepted => remote with { ACAControlAccepted = ReadBoolean(value, field.ToString()) },
             OpcUaField.ACAControlActive => remote with { ACAControlActive = ReadBoolean(value, field.ToString()) },
-            OpcUaField.ACACommunicationOk => remote with { ACACommunicationOk = ReadBoolean(value, field.ToString()) },
+            OpcUaField.CommunicationOk => remote with { CommunicationOk = ReadBoolean(value, field.ToString()) },
             OpcUaField.RemoteDriveEnabled => remote with { RemoteDriveEnabled = ReadBoolean(value, field.ToString()) },
             OpcUaField.SafetyOk => remote with { SafetyOk = ReadBoolean(value, field.ToString()) },
             OpcUaField.OperatingMode => remote with { OperatingMode = ReadByte(value, field.ToString()) },
@@ -345,7 +347,7 @@ internal sealed class SdkOpcUaSession : IOpcUaSession
         WriteValueAsync(node, value, "joystick command", token);
 
     public Task WriteHeartbeatAsync(NodeId node, int value, CancellationToken token) =>
-        WriteValueAsync(node, Variant.From(value), "ACAHeartbeat", token);
+        WriteValueAsync(node, Variant.From(value), "Communication/Heartbeat", token);
 
     public Task WriteControlRequestAsync(NodeId node, bool value, CancellationToken token) =>
         WriteValueAsync(node, Variant.From(value), "ACAControlRequest", token);

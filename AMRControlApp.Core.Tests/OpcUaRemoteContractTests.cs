@@ -31,7 +31,7 @@ public class OpcUaRemoteContractTests
     [InlineData("ControlOwner")]
     [InlineData("ACAControlAccepted")]
     [InlineData("ACAControlActive")]
-    [InlineData("ACACommunicationOk")]
+    [InlineData("Ok")]
     [InlineData("RemoteDriveEnabled")]
     [InlineData("SafetyOk")]
     [InlineData("OperatingMode")]
@@ -70,7 +70,7 @@ public class OpcUaRemoteContractTests
         Assert.Equal(Enumerable.Range(0, 17).Select(i => new NodeId($"download-{i}", index)),
             nodes.Fields.Skip(3).Select(field => field.Node));
         Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), new NodeId("node-AMRSimulation", 2),
-            new NodeId("node-AMRRemoteControl", 2) }, session.Browsed);
+            new NodeId("node-AMRRemoteControl", 2), new NodeId("node-Communication", 2) }, session.Browsed);
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public class OpcUaRemoteContractTests
     [InlineData(3, "ControlOwner")]
     [InlineData(4, "ACAControlAccepted")]
     [InlineData(5, "ACAControlActive")]
-    [InlineData(6, "ACACommunicationOk")]
+    [InlineData(6, "Ok")]
     [InlineData(7, "RemoteDriveEnabled")]
     [InlineData(8, "SafetyOk")]
     [InlineData(9, "OperatingMode")]
@@ -232,8 +232,9 @@ public class OpcUaRemoteContractTests
 
 internal static class OpcUaRemoteTestData
 {
+    internal static bool IsCommunication(string name) => name is "Ok" or "Heartbeat";
     internal static readonly string[] Names = ["ControlOwner", "ACAControlAccepted", "ACAControlActive",
-        "ACACommunicationOk", "RemoteDriveEnabled", "SafetyOk", "OperatingMode", "RemoteFault",
+        "Ok", "RemoteDriveEnabled", "SafetyOk", "OperatingMode", "RemoteFault",
         "RemoteLinearSpeed", "RemoteAngularSpeed", "MaxLinearSpeed", "MaxAngularSpeed",
         "MaxLinearAcceleration", "MaxLinearDeceleration", "MaxAngularAcceleration", "MaxAngularDeceleration", "ACACommandFresh"];
     internal static readonly ControllerRemoteControlState State = new(1, true, false, true, false, true, 3, false);
@@ -241,7 +242,7 @@ internal static class OpcUaRemoteTestData
 
     internal static OpcUaRemoteNodeSet Nodes(Func<string, NodeId> id) => new(id(Names[0]), id(Names[1]), id(Names[2]),
         id(Names[3]), id(Names[4]), id(Names[5]), id(Names[6]), id(Names[7]), id(Names[8]), id(Names[9]),
-        id(Names[10]), id(Names[11]), id(Names[12]), id(Names[13]), id(Names[14]), id(Names[15]), id(Names[16]), id("ACAHeartbeat"), id("ACAControlRequest"));
+        id(Names[10]), id(Names[11]), id(Names[12]), id(Names[13]), id(Names[14]), id(Names[15]), id(Names[16]), id("Heartbeat"), id("ACAControlRequest"));
 
     internal static DataValue[] Values(ControllerRemoteControlState? state = null)
     {
@@ -249,7 +250,7 @@ internal static class OpcUaRemoteTestData
         return
         [
             new(Variant.From(state.ControlOwner)), new(Variant.From(state.ACAControlAccepted)),
-            new(Variant.From(state.ACAControlActive)), new(Variant.From(state.ACACommunicationOk)),
+            new(Variant.From(state.ACAControlActive)), new(Variant.From(state.CommunicationOk)),
             new(Variant.From(state.RemoteDriveEnabled)), new(Variant.From(state.SafetyOk)),
             new(Variant.From(state.OperatingMode)), new(Variant.From(state.RemoteFault)),
             new(Variant.From((short)250)), new(Variant.From((short)-500)),

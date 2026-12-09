@@ -169,7 +169,7 @@ public class OpcUaConnectionTests
         Assert.Equal(20, items.Count);
         Assert.Equal(nodes.Fields.Select(field => field.Node), items.Select(x => x.StartNodeId));
         Assert.Equal(Enum.GetValues<OpcUaField>(), items.Select(x => (OpcUaField)x.Handle!));
-        Assert.Equal(OpcUaRemoteTestData.Names, items.Skip(3).Select(item => item.Handle!.ToString()));
+        Assert.Equal(OpcUaRemoteTestData.Names.Select(n => n == "Ok" ? "CommunicationOk" : n), items.Skip(3).Select(item => item.Handle!.ToString()));
         Assert.All(items, item => { Assert.Equal(Attributes.Value, item.AttributeId); Assert.Equal(37, item.SamplingInterval); Assert.Equal(4u, item.QueueSize); Assert.False(item.DiscardOldest); });
     }
 
@@ -417,7 +417,7 @@ public class OpcUaConnectionTests
         public NamespaceTable NamespaceUris { get; } = new();
         public ReferenceDescription[] Root { get; set; } = [Reference("AMRSimulation"), Reference("AMRRemoteControl")];
         public ReferenceDescription[] Children { get; set; } = [Reference("Connected"), Reference("ActualLinearVelocity"), Reference("LifterActualHeight")];
-        public ReferenceDescription[] RemoteChildren { get; set; } = OpcUaRemoteTestData.Names.Append("ACAHeartbeat").Append("ACAControlRequest").Select(Reference).ToArray();
+        public ReferenceDescription[] RemoteChildren { get; set; } = OpcUaRemoteTestData.Names.Append("Heartbeat").Append("ACAControlRequest").Select(Reference).ToArray();
         public List<NodeId> Browsed { get; } = [];
         public Dictionary<string, DataValue> CommandValues { get; } = new()
         {
@@ -480,7 +480,8 @@ public class OpcUaConnectionTests
             token.ThrowIfCancellationRequested();
             Browsed.Add(node);
             return Task.FromResult<IReadOnlyList<ReferenceDescription>>(node == new NodeId("ServerInterfaces", 3) ? Root :
-                node == new NodeId("node-AMRRemoteControl", 2) ? RemoteChildren : Children);
+                node == new NodeId("node-AMRRemoteControl", 2) ? RemoteChildren.Where(x => !OpcUaRemoteTestData.IsCommunication(x.BrowseName.Name)).Append(Reference("Communication")).ToArray() :
+                node == new NodeId("node-Communication", 2) ? RemoteChildren.Where(x => OpcUaRemoteTestData.IsCommunication(x.BrowseName.Name)).ToArray() : Children);
         }
         public Task WriteHeartbeatAsync(NodeId node, int value, CancellationToken token)
         {

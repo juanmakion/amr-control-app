@@ -7,7 +7,7 @@ namespace KionController.Core.Connections.OpcUa;
 internal enum OpcUaField
 {
     Connected, ActualLinearVelocity, LifterActualHeight,
-    ControlOwner, ACAControlAccepted, ACAControlActive, ACACommunicationOk,
+    ControlOwner, ACAControlAccepted, ACAControlActive, CommunicationOk,
     RemoteDriveEnabled, SafetyOk, OperatingMode, RemoteFault,
     RemoteLinearSpeed, RemoteAngularSpeed,
     MaxLinearSpeed, MaxAngularSpeed, MaxLinearAcceleration, MaxLinearDeceleration,

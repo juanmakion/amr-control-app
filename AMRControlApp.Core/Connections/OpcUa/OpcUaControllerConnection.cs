@@ -202,7 +202,7 @@ public sealed partial class OpcUaControllerConnection : IControllerConnection, I
                 run.Initial = initial;
                 run.Updates.Writer.TryWrite((epoch, epoch.Snapshot!));
                 SetStateLocked(ControllerConnectionState.Connected);
-                epoch.Heartbeat = Task.Run(() => HeartbeatAsync(run, epoch, nodes.Remote.ACAHeartbeat));
+                epoch.Heartbeat = Task.Run(() => HeartbeatAsync(run, epoch, nodes.Remote.CommunicationHeartbeat));
             }
         }
         catch (Exception ex)
@@ -292,7 +292,7 @@ public sealed partial class OpcUaControllerConnection : IControllerConnection, I
         catch (Exception ex)
         {
             var reason = ex is ServiceResultException serviceError ? serviceError.StatusCode.ToString() : ex.GetType().Name;
-            Trace.TraceWarning("OPC UA ACAHeartbeat write failed ({0}); reconnecting.", reason);
+            Trace.TraceWarning("OPC UA CommunicationHeartbeat write failed ({0}); reconnecting.", reason);
             OnLost(run, epoch);
         }
     }
@@ -417,7 +417,7 @@ public sealed partial class OpcUaControllerConnection : IControllerConnection, I
             {
                 if (!IsCurrentLocked(run, epoch) || _state != ControllerConnectionState.Connected || epoch.ControlRequest is null)
                     throw new InvalidOperationException("OPC UA session changed before the request was sent.");
-                if (requested && (!epoch.HeartbeatWritten || epoch.Heartbeat?.IsCompleted != false || epoch.Snapshot?.RemoteControl?.ACACommunicationOk != true))
+                if (requested && (!epoch.HeartbeatWritten || epoch.Heartbeat?.IsCompleted != false || epoch.Snapshot?.RemoteControl?.CommunicationOk != true))
                     throw new InvalidOperationException("OPC UA heartbeat or PLC communication is not ready.");
                 linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, run.Cancellation.Token, epoch.Cancellation.Token);
             }

@@ -33,7 +33,7 @@ public class OpcUaHeartbeatTests
             Assert.Equal(TimeSpan.FromMilliseconds(100), tick.Duration);
             tick.Release();
             var write = await writes.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.Equal(new NodeId("node-ACAHeartbeat", 2), write.Node);
+            Assert.Equal(new NodeId("node-Heartbeat", 2), write.Node);
             Assert.Equal(expected, write.Value);
             tick = await timer.NextAsync();
         }
@@ -52,7 +52,7 @@ public class OpcUaHeartbeatTests
     {
         var first = new OpcUaConnectionTests.FakeSession();
         var second = new OpcUaConnectionTests.FakeSession();
-        second.RemoteChildren.Single(x => x.BrowseName.Name == "ACAHeartbeat").NodeId = new NodeId("new-heartbeat", 7);
+        second.RemoteChildren.Single(x => x.BrowseName.Name == "Heartbeat").NodeId = new NodeId("new-heartbeat", 7);
         var writes = Channel.CreateUnbounded<(string Session, NodeId Node, int Value)>();
         var pendingWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         first.OnHeartbeat = async (node, value, token) =>
@@ -67,9 +67,9 @@ public class OpcUaHeartbeatTests
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult(sessions.Dequeue()), retry.DelayAsync, () => new TestHeartbeatTimer(heartbeat));
         await connection.ConnectAsync();
         (await heartbeat.NextAsync()).Release();
-        Assert.Equal(("old", new NodeId("node-ACAHeartbeat", 2), 0), await writes.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(("old", new NodeId("node-Heartbeat", 2), 0), await writes.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
         (await heartbeat.NextAsync()).Release();
-        Assert.Equal(("old", new NodeId("node-ACAHeartbeat", 2), 1), await writes.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(("old", new NodeId("node-Heartbeat", 2), 1), await writes.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
         first.Lose();
         Assert.Equal(ControllerConnectionState.Reconnecting, connection.State);
         var backoff = await retry.NextAsync();
@@ -157,9 +157,9 @@ public class OpcUaHeartbeatTests
     {
         var session = new OpcUaConnectionTests.FakeSession();
         session.Children = [.. session.Children, session.RemoteChildren.Last()];
-        session.RemoteChildren = session.RemoteChildren.Where(x => x.BrowseName.Name != "ACAHeartbeat").ToArray();
+        session.RemoteChildren = session.RemoteChildren.Where(x => x.BrowseName.Name != "Heartbeat").ToArray();
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => OpcUaMapping.ResolveAsync(session, CancellationToken.None));
-        Assert.Contains("ACAHeartbeat", error.Message);
+        Assert.Contains("Heartbeat", error.Message);
     }
 
     [Fact]

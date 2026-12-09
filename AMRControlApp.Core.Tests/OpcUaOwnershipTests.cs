@@ -63,7 +63,7 @@ public class OpcUaOwnershipTests
         var timer = new Timer();
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session), heartbeatTimer: () => timer);
         await connection.ConnectAsync();
-        session.Change(OpcUaField.ACACommunicationOk, new DataValue(Variant.From(false)));
+        session.Change(OpcUaField.CommunicationOk, new DataValue(Variant.From(false)));
         timer.Tick();
         await heartbeat.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await Assert.ThrowsAsync<InvalidOperationException>(() => connection.RequestControlAsync());

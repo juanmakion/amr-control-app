@@ -70,7 +70,7 @@ public record ControllerTelemetry(double? BatteryPercent = null, ControllerError
 }
 
 public sealed record ControllerRemoteControlState(byte ControlOwner, bool ACAControlAccepted, bool ACAControlActive,
-    bool ACACommunicationOk, bool RemoteDriveEnabled, bool SafetyOk, byte OperatingMode, bool RemoteFault);
+    bool CommunicationOk, bool RemoteDriveEnabled, bool SafetyOk, byte OperatingMode, bool RemoteFault);
 
 public sealed record ControllerKinematicLimits(short? MaxLinearSpeed = null, short? MaxAngularSpeed = null,
     short? MaxLinearAcceleration = null, short? MaxLinearDeceleration = null,

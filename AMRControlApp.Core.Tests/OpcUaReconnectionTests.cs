@@ -444,10 +444,13 @@ public class OpcUaReconnectionTests
             await WaitStageAsync("browse", token);
             if (node == new NodeId("ServerInterfaces", 3)) return MissingRemote ? [Reference("AMRSimulation")] :
                 [Reference("AMRSimulation"), Reference("AMRRemoteControl")];
+            if (node == RemoteNodeId("Communication"))
+                return OpcUaRemoteTestData.Names.Append("Heartbeat").Where(OpcUaRemoteTestData.IsCommunication).Select(field => new ReferenceDescription
+                { BrowseName = new QualifiedName(field, 5), NodeId = RemoteNodeId(field) }).ToArray();
             if (node == RemoteId)
             {
                 await WaitStageAsync("remote-browse", token);
-                return OpcUaRemoteTestData.Names.Append("ACAHeartbeat").Append("ACAControlRequest").Select(field => new ReferenceDescription
+                return OpcUaRemoteTestData.Names.Append("Heartbeat").Append("ACAControlRequest").Where(x => !OpcUaRemoteTestData.IsCommunication(x)).Append("Communication").Select(field => new ReferenceDescription
                 { BrowseName = new QualifiedName(field, 5), NodeId = RemoteNodeId(field) }).ToArray();
             }
             Assert.Equal(TelemetryId, node);
