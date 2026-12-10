@@ -30,7 +30,7 @@ App .NET MAUI de control remoto del AMR. Es el cliente OPC UA del PLC (interface
 Raíz `ns=3;s=ServerInterfaces`; se resuelve por BrowseName (no hay NodeIds fijos).
 - `AMRRemoteControl/Communication/{Heartbeat, Timeout, Ok}`: Heartbeat DInt (lo escribe la app cada 100 ms), Ok Bool (PLC), Timeout Time 500 ms (PLC; la app no lo usa).
 - `AMRRemoteControl/JoystickCommunication/{Heartbeat, Ok, Timeout}`: Heartbeat DInt (+1 por ciclo de comando, wrap libre), Ok Bool (PLC), Timeout 500 ms.
-- `AMRSimulation/Communication/{Heartbeat, Timeout, Ok}`: la app lee `Ok` y `AMRSystem` (o `AMRSystemSimulated`, nombre real de la variable en el DB): `Kinematics/{LinearSpeed mm/s, AngularSpeed 0,1 mrad/s}`, `Carrier0/Position` mm, todo DInt. No existe el nodo `Connected`.
+- `AMRSimulation/Communication/{Heartbeat, Timeout, Ok}`: la app lee `Ok` y `AMRSystemSimulated` (AMR_System): `Kinematics/{LinearSpeed mm/s, AngularSpeed 0,1 mrad/s}`, `Carrier0/Position` mm, todo DInt. No existe el nodo `Connected`.
 - `AMRRemoteControl/AMRSystemRemote` (AMR_System, solo lectura): lectura OPCIONAL (`Kinematics/LinearSpeed|AngularSpeed`, `Status/OperationMode`); si falta, se ignora (`OpcUaOptionalNodes`, añadidos tras los 20 campos de `Fields`).
 - Sin cambios: `ACAControlRequest/Accepted/Active`, `ControlOwner`, `RemoteDriveEnabled`, `SafetyOk`, `OperatingMode`, `RemoteFault`, `ACACommandLinearSpeed/AngularSpeed`, `ACADeadman`, `RemoteLinearSpeed/AngularSpeed`, límites `Max*`.
 - El PLC aplica velocidades solo con `RemoteDriveEnabled` AND `ACADeadman` AND `JoystickCommunication/Ok`.

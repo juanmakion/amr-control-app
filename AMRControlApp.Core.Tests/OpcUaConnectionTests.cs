@@ -83,7 +83,7 @@ public class OpcUaConnectionTests
 
     [Theory]
     [InlineData("Communication")]
-    [InlineData("AMRSystem")]
+    [InlineData("AMRSystemSimulated")]
     [InlineData("LinearSpeed")]
     [InlineData("Position")]
     public async Task Missing_required_node_names_the_node(string missing)
@@ -94,15 +94,6 @@ public class OpcUaConnectionTests
         fake.CarrierChildren = fake.CarrierChildren.Where(x => x.BrowseName.Name != missing).ToArray();
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => OpcUaMapping.ResolveAsync(fake, CancellationToken.None));
         Assert.Contains(missing, error.Message);
-    }
-
-    [Fact]
-    public async Task Simulation_system_falls_back_to_the_plc_variable_name()
-    {
-        var fake = new FakeSession { Children = [new() { BrowseName = new QualifiedName("Communication", 2), NodeId = new NodeId("node-SimCommunication", 2) },
-            new() { BrowseName = new QualifiedName("AMRSystemSimulated", 2), NodeId = new NodeId("node-AMRSystem", 2) }] };
-        var nodes = await OpcUaMapping.ResolveAsync(fake, CancellationToken.None);
-        Assert.Equal(new NodeId("node-ActualLinearVelocity", 2), nodes.ActualLinearVelocity);
     }
 
     [Fact]
@@ -457,7 +448,7 @@ public class OpcUaConnectionTests
     {
         public NamespaceTable NamespaceUris { get; } = new();
         public ReferenceDescription[] Root { get; set; } = [Reference("AMRSimulation"), Reference("AMRRemoteControl")];
-        public ReferenceDescription[] Children { get; set; } = [Reference("Communication", "node-SimCommunication"), Reference("AMRSystem")];
+        public ReferenceDescription[] Children { get; set; } = [Reference("Communication", "node-SimCommunication"), Reference("AMRSystemSimulated")];
         public ReferenceDescription[] SystemChildren { get; set; } = [Reference("Kinematics"), Reference("Carrier0")];
         public ReferenceDescription[] KinematicsChildren { get; set; } = [Child("LinearSpeed", "node-ActualLinearVelocity"), Child("AngularSpeed", "node-ActualAngularVelocity")];
         public ReferenceDescription[] CarrierChildren { get; set; } = [Child("Position", "node-LifterActualHeight")];
@@ -533,7 +524,7 @@ public class OpcUaConnectionTests
                 node == new NodeId("node-AMRRemoteControl", 2) ? RemoteChildren.Where(x => !OpcUaRemoteTestData.IsCommunication(x.BrowseName.Name) && !OpcUaRemoteTestData.IsJoystickReference(x)).Append(Reference("Communication")).Append(Reference("JoystickCommunication")).ToArray() :
                 node == new NodeId("node-JoystickCommunication", 2) ? RemoteChildren.Where(OpcUaRemoteTestData.IsJoystickReference).ToArray() :
                 node == new NodeId("node-SimCommunication", 2) ? SimCommunicationChildren :
-                node == new NodeId("node-AMRSystem", 2) ? SystemChildren :
+                node == new NodeId("node-AMRSystemSimulated", 2) ? SystemChildren :
                 node == new NodeId("node-Kinematics", 2) ? KinematicsChildren :
                 node == new NodeId("node-Carrier0", 2) ? CarrierChildren :
                 node == new NodeId("node-AMRSystemRemote", 2) ? RemoteSystemChildren :

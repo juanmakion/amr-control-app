@@ -82,12 +82,12 @@ internal static class OpcUaMapping
         var connected = Find(simCommunicationChildren, "Ok", session.NamespaceUris, "Communication/Ok");
         var system = FindSystem(children, session.NamespaceUris);
         var systemChildren = await session.BrowseAsync(system, token);
-        var kinematics = Find(systemChildren, "Kinematics", session.NamespaceUris, "AMRSystem/Kinematics");
+        var kinematics = Find(systemChildren, "Kinematics", session.NamespaceUris, "AMRSystemSimulated/Kinematics");
         var kinematicsChildren = await session.BrowseAsync(kinematics, token);
-        var velocity = Find(kinematicsChildren, "LinearSpeed", session.NamespaceUris, "AMRSystem/Kinematics/LinearSpeed");
-        var carrier = Find(systemChildren, "Carrier0", session.NamespaceUris, "AMRSystem/Carrier0");
+        var velocity = Find(kinematicsChildren, "LinearSpeed", session.NamespaceUris, "AMRSystemSimulated/Kinematics/LinearSpeed");
+        var carrier = Find(systemChildren, "Carrier0", session.NamespaceUris, "AMRSystemSimulated/Carrier0");
         var carrierChildren = await session.BrowseAsync(carrier, token);
-        var height = Find(carrierChildren, "Position", session.NamespaceUris, "AMRSystem/Carrier0/Position");
+        var height = Find(carrierChildren, "Position", session.NamespaceUris, "AMRSystemSimulated/Carrier0/Position");
         var simAngular = TryFind(kinematicsChildren, "AngularSpeed", session.NamespaceUris);
         var remote = Find(rootChildren, "AMRRemoteControl", session.NamespaceUris);
         var remoteChildren = await session.BrowseAsync(remote, token);
@@ -140,8 +140,8 @@ internal static class OpcUaMapping
     }
 
     private static NodeId FindSystem(IReadOnlyList<ReferenceDescription> children, NamespaceTable namespaceUris) =>
-        TryFind(children, "AMRSystem", namespaceUris) ?? TryFind(children, "AMRSystemSimulated", namespaceUris)
-        ?? throw new InvalidDataException("OPC UA required node 'AMRSystem' was not found.");
+        TryFind(children, "AMRSystemSimulated", namespaceUris)
+        ?? throw new InvalidDataException("OPC UA required node 'AMRSystemSimulated' was not found.");
 
     internal static NodeId? TryFind(IReadOnlyList<ReferenceDescription> children, string name, NamespaceTable namespaceUris) =>
         children.Any(x => x.BrowseName.Name == name) ? Find(children, name, namespaceUris) : null;
@@ -165,7 +165,7 @@ internal static class OpcUaMapping
     {
         var optional = nodes?.Optional?.Fields.Select(x => x.Field).ToArray() ?? [];
         if (values.Count != 20 + optional.Length) throw new InvalidDataException("OPC UA read did not return the expected number of values.");
-        string[] names = ["Communication/Ok", "AMRSystem/Kinematics/LinearSpeed", "AMRSystem/Carrier0/Position"];
+        string[] names = ["Communication/Ok", "AMRSystemSimulated/Kinematics/LinearSpeed", "AMRSystemSimulated/Carrier0/Position"];
         for (var i = 0; i < 3; i++)
             if (!StatusCode.IsGood(values[i].StatusCode))
                 throw new InvalidDataException($"OPC UA node '{names[i]}' has non-good status {values[i].StatusCode}.");
