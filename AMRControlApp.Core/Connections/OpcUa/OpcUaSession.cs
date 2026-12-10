@@ -131,28 +131,33 @@ internal static class OpcUaMapping
                 ReadInt16(values[13], "MaxLinearSpeed"), ReadInt16(values[14], "MaxAngularSpeed"),
                 ReadInt16(values[15], "MaxLinearAcceleration"), ReadInt16(values[16], "MaxLinearDeceleration"),
                 ReadInt16(values[17], "MaxAngularAcceleration"), ReadInt16(values[18], "MaxAngularDeceleration")),
-            JoystickOk = ReadBoolean(values[19], "JoystickCommunication/Ok")
+            JoystickOk = StatusCode.IsGood(values[19].StatusCode) ? ReadBoolean(values[19], "JoystickCommunication/Ok") : null
         };
     }
 
+    private static string Describe(DataValue value) => value.WrappedValue.TypeInfo is { } info ? $"{info.BuiltInType}{(info.ValueRank >= 0 ? "[]" : "")}" : "Null";
+
     private static short ReadInt16(DataValue value, string name)
     {
-        if (!StatusCode.IsGood(value.StatusCode) || !value.WrappedValue.TryGetValue(out short result))
-            throw new InvalidDataException($"OPC UA node '{name}' must be an Int16 with good status.");
+        if (!StatusCode.IsGood(value.StatusCode)) throw new InvalidDataException($"OPC UA node '{name}' has non-good status {value.StatusCode}.");
+        if (!value.WrappedValue.TryGetValue(out short result))
+            throw new InvalidDataException($"OPC UA node '{name}' must be an Int16 but has type {Describe(value)}.");
         return result;
     }
 
     private static bool ReadBoolean(DataValue value, string name)
     {
-        if (!StatusCode.IsGood(value.StatusCode) || !value.WrappedValue.TryGetValue(out bool result))
-            throw new InvalidDataException($"OPC UA node '{name}' must be a Boolean with good status.");
+        if (!StatusCode.IsGood(value.StatusCode)) throw new InvalidDataException($"OPC UA node '{name}' has non-good status {value.StatusCode}.");
+        if (!value.WrappedValue.TryGetValue(out bool result))
+            throw new InvalidDataException($"OPC UA node '{name}' must be a Boolean but has type {Describe(value)}.");
         return result;
     }
 
     private static byte ReadByte(DataValue value, string name)
     {
-        if (!StatusCode.IsGood(value.StatusCode) || !value.WrappedValue.TryGetValue(out byte result))
-            throw new InvalidDataException($"OPC UA node '{name}' must be a Byte with good status.");
+        if (!StatusCode.IsGood(value.StatusCode)) throw new InvalidDataException($"OPC UA node '{name}' has non-good status {value.StatusCode}.");
+        if (!value.WrappedValue.TryGetValue(out byte result))
+            throw new InvalidDataException($"OPC UA node '{name}' must be a Byte but has type {Describe(value)}.");
         return result;
     }
 
