@@ -19,7 +19,7 @@ public class OpcUaConnectionTests
     private static DataValue Value(object value) => new(value switch
     {
         bool v => Variant.From(v), int v => Variant.From(v), float v => Variant.From(v),
-        double v => Variant.From(v), string v => Variant.From(v), _ => throw new ArgumentException()
+        double v => Variant.From(v), byte v => Variant.From(v), string v => Variant.From(v), _ => throw new ArgumentException()
     });
     private static DataValue[] Values(object connected, object velocity, object height) =>
         [Value(connected), Value(velocity), Value(height), .. OpcUaRemoteTestData.Values()];
@@ -60,14 +60,14 @@ public class OpcUaConnectionTests
     [InlineData(double.PositiveInfinity)]
     [InlineData(double.MaxValue)]
     public void Float_mapping_rejects_invalid_values(object input) =>
-        Assert.Contains("ActualLinearVelocity", Assert.Throws<InvalidDataException>(() => OpcUaMapping.Convert(Values(true, input, 0f))).Message);
+        Assert.Contains("LinearSpeed", Assert.Throws<InvalidDataException>(() => OpcUaMapping.Convert(Values(true, input, 0f))).Message);
 
     [Fact]
     public void Uncertain_or_bad_status_is_rejected()
     {
         var values = Values(true, 1f, 2f);
         values[2] = values[2].WithStatus(StatusCodes.Uncertain);
-        Assert.Contains("LifterActualHeight", Assert.Throws<InvalidDataException>(() => OpcUaMapping.Convert(values)).Message);
+        Assert.Contains("Carrier0/Position", Assert.Throws<InvalidDataException>(() => OpcUaMapping.Convert(values)).Message);
     }
 
     [Fact]
@@ -83,14 +83,55 @@ public class OpcUaConnectionTests
 
     [Theory]
     [InlineData("Communication")]
-    [InlineData("ActualLinearVelocity")]
-    [InlineData("LifterActualHeight")]
+    [InlineData("AMRSystem")]
+    [InlineData("LinearSpeed")]
+    [InlineData("Position")]
     public async Task Missing_required_node_names_the_node(string missing)
     {
         var fake = new FakeSession();
         fake.Children = fake.Children.Where(x => x.BrowseName.Name != missing).ToArray();
+        fake.KinematicsChildren = fake.KinematicsChildren.Where(x => x.BrowseName.Name != missing).ToArray();
+        fake.CarrierChildren = fake.CarrierChildren.Where(x => x.BrowseName.Name != missing).ToArray();
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => OpcUaMapping.ResolveAsync(fake, CancellationToken.None));
         Assert.Contains(missing, error.Message);
+    }
+
+    [Fact]
+    public async Task Simulation_system_falls_back_to_the_plc_variable_name()
+    {
+        var fake = new FakeSession { Children = [new() { BrowseName = new QualifiedName("Communication", 2), NodeId = new NodeId("node-SimCommunication", 2) },
+            new() { BrowseName = new QualifiedName("AMRSystemSimulated", 2), NodeId = new NodeId("node-AMRSystem", 2) }] };
+        var nodes = await OpcUaMapping.ResolveAsync(fake, CancellationToken.None);
+        Assert.Equal(new NodeId("node-ActualLinearVelocity", 2), nodes.ActualLinearVelocity);
+    }
+
+    [Fact]
+    public async Task Optional_remote_system_is_resolved_when_present_and_ignored_when_absent()
+    {
+        var absent = await OpcUaMapping.ResolveAsync(new FakeSession(), CancellationToken.None);
+        Assert.Equal(new NodeId("node-ActualAngularVelocity", 2), absent.Optional!.SimulationAngularSpeed);
+        Assert.Null(absent.Optional.RemoteActualLinearSpeed);
+        Assert.Null(absent.Optional.RemoteOperationMode);
+        var fake = new FakeSession();
+        fake.AddRemoteSystem();
+        var present = await OpcUaMapping.ResolveAsync(fake, CancellationToken.None);
+        Assert.Equal(new NodeId("node-RemoteLinearActual", 2), present.Optional!.RemoteActualLinearSpeed);
+        Assert.Equal(new NodeId("node-RemoteAngularActual", 2), present.Optional.RemoteActualAngularSpeed);
+        Assert.Equal(new NodeId("node-RemoteOperationMode", 2), present.Optional.RemoteOperationMode);
+    }
+
+    [Fact]
+    public void Optional_values_are_converted_and_bad_ones_ignored()
+    {
+        var nodes = new OpcUaNodeSet(new NodeId("a", 2), new NodeId("b", 2), new NodeId("c", 2), null!,
+            new OpcUaOptionalNodes(new NodeId("d", 2), new NodeId("e", 2), new NodeId("f", 2), new NodeId("g", 2)));
+        var values = Values(true, 1000, 250).Concat([Value(75), Value(500), Value("bad").WithStatus(StatusCodes.Good), Value((byte)3)]).ToArray();
+        var result = OpcUaMapping.Convert(values, nodes);
+        Assert.Equal(1000f, result.ActualLinearVelocity);
+        Assert.Equal(7.5f, result.ActualAngularVelocity);
+        Assert.Equal(500f, result.RemoteActualLinearSpeed);
+        Assert.Null(result.RemoteActualAngularSpeed);
+        Assert.Equal((byte)3, result.RemoteOperationMode);
     }
 
     [Fact]
@@ -168,7 +209,7 @@ public class OpcUaConnectionTests
         var items = SdkOpcUaSubscription.CreateItems(subscription, nodes, settings);
         Assert.Equal(20, items.Count);
         Assert.Equal(nodes.Fields.Select(field => field.Node), items.Select(x => x.StartNodeId));
-        Assert.Equal(Enum.GetValues<OpcUaField>(), items.Select(x => (OpcUaField)x.Handle!));
+        Assert.Equal(Enum.GetValues<OpcUaField>().Take(20), items.Select(x => (OpcUaField)x.Handle!));
         Assert.Equal(OpcUaRemoteTestData.Names.Select(n => n == "Ok" ? "CommunicationOk" : n == "JoystickCommunication/Ok" ? "JoystickOk" : n), items.Skip(3).Select(item => item.Handle!.ToString()));
         Assert.All(items, item => { Assert.Equal(Attributes.Value, item.AttributeId); Assert.Equal(37, item.SamplingInterval); Assert.Equal(4u, item.QueueSize); Assert.False(item.DiscardOldest); });
     }
@@ -416,7 +457,15 @@ public class OpcUaConnectionTests
     {
         public NamespaceTable NamespaceUris { get; } = new();
         public ReferenceDescription[] Root { get; set; } = [Reference("AMRSimulation"), Reference("AMRRemoteControl")];
-        public ReferenceDescription[] Children { get; set; } = [Reference("Communication", "node-SimCommunication"), Reference("ActualLinearVelocity"), Reference("LifterActualHeight")];
+        public ReferenceDescription[] Children { get; set; } = [Reference("Communication", "node-SimCommunication"), Reference("AMRSystem")];
+        public ReferenceDescription[] SystemChildren { get; set; } = [Reference("Kinematics"), Reference("Carrier0")];
+        public ReferenceDescription[] KinematicsChildren { get; set; } = [Child("LinearSpeed", "node-ActualLinearVelocity"), Child("AngularSpeed", "node-ActualAngularVelocity")];
+        public ReferenceDescription[] CarrierChildren { get; set; } = [Child("Position", "node-LifterActualHeight")];
+        public ReferenceDescription[] RemoteSystemChildren { get; set; } = [Reference("Kinematics", "node-RemoteKinematics"), Reference("Status", "node-RemoteStatus")];
+        public ReferenceDescription[] RemoteKinematicsChildren { get; set; } = [Child("LinearSpeed", "node-RemoteLinearActual"), Child("AngularSpeed", "node-RemoteAngularActual")];
+        public ReferenceDescription[] RemoteStatusChildren { get; set; } = [Child("OperationMode", "node-RemoteOperationMode")];
+        private static ReferenceDescription Child(string browseName, string id) => new() { BrowseName = new QualifiedName(browseName, 2), NodeId = new NodeId(id, 2) };
+        public void AddRemoteSystem() => RemoteChildren = [.. RemoteChildren, Reference("AMRSystemRemote")];
         public ReferenceDescription[] RemoteChildren { get; set; } = OpcUaRemoteTestData.Names.Append("Heartbeat").Append("ACAControlRequest").Select(x => Reference(x)).ToArray();
         public List<NodeId> Browsed { get; } = [];
         public Dictionary<string, DataValue> CommandValues { get; } = new()
@@ -484,6 +533,12 @@ public class OpcUaConnectionTests
                 node == new NodeId("node-AMRRemoteControl", 2) ? RemoteChildren.Where(x => !OpcUaRemoteTestData.IsCommunication(x.BrowseName.Name) && !OpcUaRemoteTestData.IsJoystickReference(x)).Append(Reference("Communication")).Append(Reference("JoystickCommunication")).ToArray() :
                 node == new NodeId("node-JoystickCommunication", 2) ? RemoteChildren.Where(OpcUaRemoteTestData.IsJoystickReference).ToArray() :
                 node == new NodeId("node-SimCommunication", 2) ? SimCommunicationChildren :
+                node == new NodeId("node-AMRSystem", 2) ? SystemChildren :
+                node == new NodeId("node-Kinematics", 2) ? KinematicsChildren :
+                node == new NodeId("node-Carrier0", 2) ? CarrierChildren :
+                node == new NodeId("node-AMRSystemRemote", 2) ? RemoteSystemChildren :
+                node == new NodeId("node-RemoteKinematics", 2) ? RemoteKinematicsChildren :
+                node == new NodeId("node-RemoteStatus", 2) ? RemoteStatusChildren :
                 node == new NodeId("node-Communication", 2) ? RemoteChildren.Where(x => OpcUaRemoteTestData.IsCommunication(x.BrowseName.Name) && !OpcUaRemoteTestData.IsJoystickReference(x)).ToArray() : Children);
         }
         public Task WriteHeartbeatAsync(NodeId node, int value, CancellationToken token)
@@ -502,7 +557,10 @@ public class OpcUaConnectionTests
             if (FailReads) throw new IOException("read failure");
             if (BlockReads) { ReadStarted.TrySetResult(); await (ReleaseRead?.Task ?? Task.Delay(Timeout.InfiniteTimeSpan, token)).WaitAsync(token); }
             token.ThrowIfCancellationRequested();
-            return InitialValues;
+            var optionalCount = nodes.Optional?.Fields.Count() ?? 0;
+            return InitialValues.Length == 20 && optionalCount > 0
+                ? [.. InitialValues, .. Enumerable.Repeat(new DataValue(StatusCodes.BadWaitingForInitialData), optionalCount)]
+                : InitialValues;
         }
         public ValueTask DisposeAsync() { Disposed++; DisposalOrder.Add("session"); return ValueTask.CompletedTask; }
     }

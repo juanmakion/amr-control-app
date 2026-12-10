@@ -457,11 +457,13 @@ public class OpcUaReconnectionTests
                 { BrowseName = new QualifiedName(field, 5), NodeId = RemoteNodeId(field) }).ToArray();
             }
             if (node == Id("Communication")) return [Reference("Ok")];
+            if (node == Id("AMRSystem")) return [Reference("Kinematics"), Reference("Carrier0")];
+            if (node == Id("Kinematics")) return [Reference("LinearSpeed", "ActualLinearVelocity")];
+            if (node == Id("Carrier0")) return MissingHeight ? [] : [Reference("Position", "LifterActualHeight")];
             Assert.Equal(TelemetryId, node);
-            return MissingHeight ? [Reference("Communication"), Reference("ActualLinearVelocity")] :
-                [Reference("Communication"), Reference("ActualLinearVelocity"), Reference("LifterActualHeight")];
+            return [Reference("Communication"), Reference("AMRSystem")];
         }
-        private ReferenceDescription Reference(string field) => new() { BrowseName = new QualifiedName(field, 4), NodeId = Id(field) };
+        private ReferenceDescription Reference(string field, string? idName = null) => new() { BrowseName = new QualifiedName(field, 4), NodeId = Id(idName ?? field) };
         public async Task<IOpcUaSubscription> SubscribeAsync(OpcUaNodeSet nodes, ConnectionSettings settings,
             Action<OpcUaField, DataValue> changed, Action lost, CancellationToken token)
         {

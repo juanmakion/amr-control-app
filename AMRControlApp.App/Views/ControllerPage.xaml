@@ -123,7 +123,8 @@
                     <VerticalStackLayout Spacing="10">
                         <Label Text="AMR STATUS" Style="{StaticResource SectionTitle}" />
                         <Label Text="{Binding LinearVelocityText, StringFormat='Actual linear velocity: {0}'}" Style="{StaticResource Metric}" />
-                        <Label Text="Actual angular velocity: -- (not available)" Style="{StaticResource Metric}" />
+                        <Label Text="{Binding AngularVelocityText, StringFormat='Actual angular velocity: {0}'}" Style="{StaticResource Metric}" />
+                        <Label Text="{Binding RemoteActualSpeedText, StringFormat='Remote actual speed: {0}'}" Style="{StaticResource Metric}" />
                         <Label Text="{Binding LifterHeightText, StringFormat='Lifter position: {0}'}" Style="{StaticResource Metric}" />
                     </VerticalStackLayout>
                 </Border>

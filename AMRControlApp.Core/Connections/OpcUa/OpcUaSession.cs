@@ -25,10 +25,25 @@ internal sealed record OpcUaRemoteNodeSet(NodeId ControlOwner, NodeId ACAControl
     NodeId MaxLinearAcceleration, NodeId MaxLinearDeceleration, NodeId MaxAngularAcceleration, NodeId MaxAngularDeceleration,
     NodeId JoystickOk, NodeId CommunicationHeartbeat, NodeId ACAControlRequest);
 
-internal sealed record OpcUaNodeSet(NodeId SimulationCommunicationOk, NodeId ActualLinearVelocity, NodeId LifterActualHeight,
-    OpcUaRemoteNodeSet Remote)
+/// <summary>Optional nodes: absent ones are null and never block the connection.</summary>
+internal sealed record OpcUaOptionalNodes(NodeId? SimulationAngularSpeed, NodeId? RemoteActualLinearSpeed,
+    NodeId? RemoteActualAngularSpeed, NodeId? RemoteOperationMode)
 {
-    internal IEnumerable<(OpcUaField Field, NodeId Node)> Fields =>
+    internal IEnumerable<(OpcUaField Field, NodeId Node)> Fields => new (OpcUaField, NodeId?)[]
+    {
+        (OpcUaField.ActualAngularVelocity, SimulationAngularSpeed),
+        (OpcUaField.RemoteActualLinearSpeed, RemoteActualLinearSpeed),
+        (OpcUaField.RemoteActualAngularSpeed, RemoteActualAngularSpeed),
+        (OpcUaField.RemoteOperationMode, RemoteOperationMode)
+    }.Where(x => x.Item2 is not null).Select(x => (x.Item1, x.Item2!.Value));
+}
+
+internal sealed record OpcUaNodeSet(NodeId SimulationCommunicationOk, NodeId ActualLinearVelocity, NodeId LifterActualHeight,
+    OpcUaRemoteNodeSet Remote, OpcUaOptionalNodes? Optional = null)
+{
+    internal IEnumerable<(OpcUaField Field, NodeId Node)> Fields => RequiredFields.Concat(Optional?.Fields ?? []);
+
+    private IEnumerable<(OpcUaField Field, NodeId Node)> RequiredFields =>
     [
         (OpcUaField.SimulationCommunicationOk, SimulationCommunicationOk),
         (OpcUaField.ActualLinearVelocity, ActualLinearVelocity),
@@ -65,8 +80,15 @@ internal static class OpcUaMapping
         var simCommunication = Find(children, "Communication", session.NamespaceUris);
         var simCommunicationChildren = await session.BrowseAsync(simCommunication, token);
         var connected = Find(simCommunicationChildren, "Ok", session.NamespaceUris, "Communication/Ok");
-        var velocity = Find(children, "ActualLinearVelocity", session.NamespaceUris);
-        var height = Find(children, "LifterActualHeight", session.NamespaceUris);
+        var system = FindSystem(children, session.NamespaceUris);
+        var systemChildren = await session.BrowseAsync(system, token);
+        var kinematics = Find(systemChildren, "Kinematics", session.NamespaceUris, "AMRSystem/Kinematics");
+        var kinematicsChildren = await session.BrowseAsync(kinematics, token);
+        var velocity = Find(kinematicsChildren, "LinearSpeed", session.NamespaceUris, "AMRSystem/Kinematics/LinearSpeed");
+        var carrier = Find(systemChildren, "Carrier0", session.NamespaceUris, "AMRSystem/Carrier0");
+        var carrierChildren = await session.BrowseAsync(carrier, token);
+        var height = Find(carrierChildren, "Position", session.NamespaceUris, "AMRSystem/Carrier0/Position");
+        var simAngular = TryFind(kinematicsChildren, "AngularSpeed", session.NamespaceUris);
         var remote = Find(rootChildren, "AMRRemoteControl", session.NamespaceUris);
         var remoteChildren = await session.BrowseAsync(remote, token);
         var communication = Find(remoteChildren, "Communication", session.NamespaceUris);
@@ -92,8 +114,37 @@ internal static class OpcUaMapping
             Find(remoteChildren, "MaxAngularDeceleration", session.NamespaceUris),
             Find(joystickCommunicationChildren, "Ok", session.NamespaceUris, "JoystickCommunication/Ok"),
             Find(communicationChildren, "Heartbeat", session.NamespaceUris, "Communication/Heartbeat"),
-            Find(remoteChildren, "ACAControlRequest", session.NamespaceUris)));
+            Find(remoteChildren, "ACAControlRequest", session.NamespaceUris)),
+            await ResolveOptionalAsync(session, remoteChildren, simAngular, token));
     }
+
+    private static async Task<OpcUaOptionalNodes?> ResolveOptionalAsync(IOpcUaSession session,
+        IReadOnlyList<ReferenceDescription> remoteChildren, NodeId? simAngular, CancellationToken token)
+    {
+        NodeId? linear = null, angular = null, mode = null;
+        var system = TryFind(remoteChildren, "AMRSystemRemote", session.NamespaceUris);
+        if (system is not null)
+        {
+            var systemChildren = await session.BrowseAsync(system.Value, token);
+            if (TryFind(systemChildren, "Kinematics", session.NamespaceUris) is { } kinematics)
+            {
+                var kinematicsChildren = await session.BrowseAsync(kinematics, token);
+                linear = TryFind(kinematicsChildren, "LinearSpeed", session.NamespaceUris);
+                angular = TryFind(kinematicsChildren, "AngularSpeed", session.NamespaceUris);
+            }
+            if (TryFind(systemChildren, "Status", session.NamespaceUris) is { } status)
+                mode = TryFind(await session.BrowseAsync(status, token), "OperationMode", session.NamespaceUris);
+        }
+        return simAngular is null && linear is null && angular is null && mode is null
+            ? null : new OpcUaOptionalNodes(simAngular, linear, angular, mode);
+    }
+
+    private static NodeId FindSystem(IReadOnlyList<ReferenceDescription> children, NamespaceTable namespaceUris) =>
+        TryFind(children, "AMRSystem", namespaceUris) ?? TryFind(children, "AMRSystemSimulated", namespaceUris)
+        ?? throw new InvalidDataException("OPC UA required node 'AMRSystem' was not found.");
+
+    internal static NodeId? TryFind(IReadOnlyList<ReferenceDescription> children, string name, NamespaceTable namespaceUris) =>
+        children.Any(x => x.BrowseName.Name == name) ? Find(children, name, namespaceUris) : null;
 
     internal static NodeId Find(IReadOnlyList<ReferenceDescription> children, string name, NamespaceTable namespaceUris, string? label = null)
     {
@@ -108,16 +159,19 @@ internal static class OpcUaMapping
         return id;
     }
 
-    internal static ControllerTelemetry Convert(IReadOnlyList<DataValue> values)
+    internal static ControllerTelemetry Convert(IReadOnlyList<DataValue> values) => Convert(values, null);
+
+    internal static ControllerTelemetry Convert(IReadOnlyList<DataValue> values, OpcUaNodeSet? nodes)
     {
-        if (values.Count != 20) throw new InvalidDataException("OPC UA read did not return twenty values.");
-        string[] names = ["Communication/Ok", "ActualLinearVelocity", "LifterActualHeight"];
+        var optional = nodes?.Optional?.Fields.Select(x => x.Field).ToArray() ?? [];
+        if (values.Count != 20 + optional.Length) throw new InvalidDataException("OPC UA read did not return the expected number of values.");
+        string[] names = ["Communication/Ok", "AMRSystem/Kinematics/LinearSpeed", "AMRSystem/Carrier0/Position"];
         for (var i = 0; i < 3; i++)
             if (!StatusCode.IsGood(values[i].StatusCode))
                 throw new InvalidDataException($"OPC UA node '{names[i]}' has non-good status {values[i].StatusCode}.");
         if (!values[0].WrappedValue.TryGetValue(out bool connected))
             throw new InvalidDataException("OPC UA node 'Communication/Ok' must be a Boolean.");
-        return new ControllerTelemetry(ActualLinearVelocity: Float(values[1].WrappedValue.AsBoxedObject(), names[1]),
+        var telemetry = new ControllerTelemetry(ActualLinearVelocity: Float(values[1].WrappedValue.AsBoxedObject(), names[1]),
             LifterActualHeightMm: Float(values[2].WrappedValue.AsBoxedObject(), names[2]), PlcConnected: connected)
         {
             RemoteControl = new ControllerRemoteControlState(
@@ -133,6 +187,27 @@ internal static class OpcUaMapping
                 ReadInt16(values[17], "MaxAngularAcceleration"), ReadInt16(values[18], "MaxAngularDeceleration")),
             JoystickOk = StatusCode.IsGood(values[19].StatusCode) ? ReadBoolean(values[19], "JoystickCommunication/Ok") : null
         };
+        for (var i = 0; i < optional.Length; i++)
+            telemetry = ApplyOptional(telemetry, optional[i], values[20 + i]);
+        return telemetry;
+    }
+
+    // Optional nodes never fail the connection: bad status or unexpected type is ignored.
+    private static ControllerTelemetry ApplyOptional(ControllerTelemetry snapshot, OpcUaField field, DataValue value)
+    {
+        if (!StatusCode.IsGood(value.StatusCode)) return snapshot;
+        try
+        {
+            return field switch
+            {
+                OpcUaField.ActualAngularVelocity => snapshot with { ActualAngularVelocity = Float(value.WrappedValue.AsBoxedObject(), field.ToString()) / 10f },
+                OpcUaField.RemoteActualLinearSpeed => snapshot with { RemoteActualLinearSpeed = Float(value.WrappedValue.AsBoxedObject(), field.ToString()) },
+                OpcUaField.RemoteActualAngularSpeed => snapshot with { RemoteActualAngularSpeed = Float(value.WrappedValue.AsBoxedObject(), field.ToString()) / 10f },
+                OpcUaField.RemoteOperationMode => value.WrappedValue.TryGetValue(out byte mode) ? snapshot with { RemoteOperationMode = mode } : snapshot,
+                _ => snapshot
+            };
+        }
+        catch (InvalidDataException) { return snapshot; }
     }
 
     private static string Describe(DataValue value) => value.WrappedValue.TypeInfo is { } info ? $"{info.BuiltInType}{(info.ValueRank >= 0 ? "[]" : "")}" : "Null";
@@ -163,6 +238,7 @@ internal static class OpcUaMapping
 
     internal static ControllerTelemetry Apply(ControllerTelemetry snapshot, OpcUaField field, DataValue value)
     {
+        if (field >= OpcUaField.ActualAngularVelocity) return ApplyOptional(snapshot, field, value);
         if (!StatusCode.IsGood(value.StatusCode)) throw new InvalidDataException($"OPC UA node '{field}' has non-good status.");
         if (field == OpcUaField.SimulationCommunicationOk)
         {

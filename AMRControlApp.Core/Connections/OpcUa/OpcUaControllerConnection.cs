@@ -181,7 +181,7 @@ public sealed partial class OpcUaControllerConnection : IControllerConnection, I
             epoch.ControlRequest = nodes.Remote.ACAControlRequest;
             epoch.Subscription = await epoch.Session.SubscribeAsync(nodes, _settings,
                 (field, value) => OnChange(run, epoch, field, value), () => OnLost(run, epoch), initialization.Token);
-            var initial = OpcUaMapping.Convert(await epoch.Session.ReadAsync(nodes, initialization.Token));
+            var initial = OpcUaMapping.Convert(await epoch.Session.ReadAsync(nodes, initialization.Token), nodes);
             lock (_sync)
             {
                 initialization.Token.ThrowIfCancellationRequested();

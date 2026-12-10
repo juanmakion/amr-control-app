@@ -68,9 +68,9 @@ public class OpcUaRemoteContractTests
         Assert.Equal(new NodeId("node-ActualLinearVelocity", 2), nodes.ActualLinearVelocity);
         Assert.Equal(new NodeId("node-LifterActualHeight", 2), nodes.LifterActualHeight);
         Assert.Equal(Enumerable.Range(0, 17).Select(i => new NodeId($"download-{i}", index)),
-            nodes.Fields.Skip(3).Select(field => field.Node));
+            nodes.Fields.Skip(3).Take(17).Select(field => field.Node));
         Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), new NodeId("node-AMRSimulation", 2),
-            new NodeId("node-SimCommunication", 2), new NodeId("node-AMRRemoteControl", 2), new NodeId("node-Communication", 2), new NodeId("node-JoystickCommunication", 2) }, session.Browsed);
+            new NodeId("node-SimCommunication", 2), new NodeId("node-AMRSystem", 2), new NodeId("node-Kinematics", 2), new NodeId("node-Carrier0", 2), new NodeId("node-AMRRemoteControl", 2), new NodeId("node-Communication", 2), new NodeId("node-JoystickCommunication", 2) }, session.Browsed);
     }
 
     [Fact]

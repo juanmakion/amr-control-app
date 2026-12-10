@@ -41,6 +41,12 @@ public record ControllerTelemetry(double? BatteryPercent = null, ControllerError
     public short? RemoteAngularSpeed { get; init; }
     public ControllerKinematicLimits? KinematicLimits { get; init; }
     public bool? JoystickOk { get; init; }
+    /// <summary>Actual angular velocity of AMRSimulation in mrad/s (PLC 0.1 mrad/s DInt divided by 10).</summary>
+    public float? ActualAngularVelocity { get; init; }
+    /// <summary>Optional AMRSystemRemote feedback: mm/s, mrad/s and OperationMode.</summary>
+    public float? RemoteActualLinearSpeed { get; init; }
+    public float? RemoteActualAngularSpeed { get; init; }
+    public byte? RemoteOperationMode { get; init; }
 
     public void Deconstruct(out double? batteryPercent, out ControllerErrors? errors, out ControllerStatus? status)
     {
