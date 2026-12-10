@@ -356,8 +356,7 @@ public sealed class ControllerService : IAsyncDisposable
                     JoystickOk = telemetry.JoystickOk ?? previous?.JoystickOk,
                     ActualAngularVelocity = telemetry.ActualAngularVelocity ?? previous?.ActualAngularVelocity,
                     RemoteActualLinearSpeed = telemetry.RemoteActualLinearSpeed ?? previous?.RemoteActualLinearSpeed,
-                    RemoteActualAngularSpeed = telemetry.RemoteActualAngularSpeed ?? previous?.RemoteActualAngularSpeed,
-                    RemoteOperationMode = telemetry.RemoteOperationMode ?? previous?.RemoteOperationMode
+                    RemoteActualAngularSpeed = telemetry.RemoteActualAngularSpeed ?? previous?.RemoteActualAngularSpeed
                 };
                 if (telemetry.BatteryPercent is { } battery && telemetry.Errors is { } errors)
                 {

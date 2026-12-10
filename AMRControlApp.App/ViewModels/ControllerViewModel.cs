@@ -45,9 +45,7 @@ public partial class ControllerViewModel : ObservableObject
     private bool ShouldReleaseControl => ControlRequested || (LinkState == LinkState.Connected && RemoteStatus is { ACAControlAccepted: true } or { ACAControlActive: true });
     public string ControlButtonText => ShouldReleaseControl ? "RELEASE" : "REQUEST";
     public bool CanToggleControl => ShouldReleaseControl ? CanReleaseControl : CanRequestControl;
-    public string OperatingModeText => RemoteOperationMode is { } plcMode
-        ? $"Mode: {plcMode}: {OperationModeName(plcMode)}{StaleSuffix}"
-        : RemoteStatus is { } status
+    public string OperatingModeText => RemoteStatus is { } status
         ? $"Mode: {status.OperatingMode}: {OperationModeName(status.OperatingMode)}{StaleSuffix}"
         : "Mode: --";
     private static string OperationModeName(int mode) => mode switch { 0 => "None", 1 => "Auto", 2 => "Maintenance", 3 => "MBR", _ => "Unknown" };
@@ -56,9 +54,8 @@ public partial class ControllerViewModel : ObservableObject
     private static string YesNo(bool value) => value ? "Yes" : "No";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(LinearVelocityText))] private float? _actualLinearVelocity;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(AngularVelocityText))] private float? _actualAngularVelocity;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteActualSpeedText), nameof(OperatingModeText))] private float? _remoteActualLinearSpeed;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteActualSpeedText))] private float? _remoteActualLinearSpeed;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteActualSpeedText))] private float? _remoteActualAngularSpeed;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(OperatingModeText))] private byte? _remoteOperationMode;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(LifterHeightText))] private float? _lifterActualHeightMm;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(PlcConnectedText))] private bool? _plcConnected;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteLinearSpeedText))] private short? _remoteLinearSpeed;
@@ -155,7 +152,6 @@ public partial class ControllerViewModel : ObservableObject
         if (t.ActualAngularVelocity is { } angularVelocity) ActualAngularVelocity = angularVelocity;
         if (t.RemoteActualLinearSpeed is { } remoteLinear) RemoteActualLinearSpeed = remoteLinear;
         if (t.RemoteActualAngularSpeed is { } remoteAngular) RemoteActualAngularSpeed = remoteAngular;
-        if (t.RemoteOperationMode is { } operationMode) RemoteOperationMode = operationMode;
         if (t.LifterActualHeightMm is { } height) LifterActualHeightMm = height;
         if (t.PlcConnected is { } connected) PlcConnected = connected;
         if (t.RemoteControl is { } remote) RemoteStatus = remote;

@@ -70,7 +70,7 @@ public class OpcUaRemoteContractTests
         Assert.Equal(Enumerable.Range(0, 17).Select(i => new NodeId($"download-{i}", index)),
             nodes.Fields.Skip(3).Take(17).Select(field => field.Node));
         Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), new NodeId("node-AMRSimulation", 2),
-            new NodeId("node-SimCommunication", 2), new NodeId("node-AMRSystemSimulated", 2), new NodeId("node-Kinematics", 2), new NodeId("node-Carrier0", 2), new NodeId("node-AMRRemoteControl", 2), new NodeId("node-Communication", 2), new NodeId("node-JoystickCommunication", 2) }, session.Browsed);
+            new NodeId("node-SimCommunication", 2), new NodeId("node-AMRSystemSimulated", 2), new NodeId("node-Kinematics", 2), new NodeId("node-Carrier0", 2), new NodeId("node-AMRRemoteControl", 2), new NodeId("node-AMRSystemRemote", 2), new NodeId("node-RemoteStatus", 2), new NodeId("node-Communication", 2), new NodeId("node-JoystickCommunication", 2), new NodeId("node-RemoteKinematics", 2) }, session.Browsed);
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public class OpcUaRemoteContractTests
         session.InitialValues[index] = new DataValue(Variant.From("invalid"));
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session));
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => connection.ConnectAsync());
-        Assert.Contains(name, error.Message);
+        Assert.Contains(OpcUaRemoteTestData.DisplayName(name), error.Message);
         Assert.Equal(ControllerConnectionState.Faulted, connection.State);
         Assert.Equal(new[] { "subscription", "session" }, session.DisposalOrder);
     }
@@ -238,7 +238,7 @@ internal static class OpcUaRemoteTestData
     internal static ReferenceDescription Tag(ReferenceDescription reference, string key) { if (IsJoystick(key)) Keys.Add(reference, key); return reference; }
     internal static bool IsJoystickReference(ReferenceDescription reference) => Keys.TryGetValue(reference, out _);
     internal static string Key(ReferenceDescription reference) => Keys.TryGetValue(reference, out var key) ? key : reference.BrowseName.Name;
-    internal static string DisplayName(string key) => key == "JoystickHeartbeat" ? "JoystickCommunication/Heartbeat" : key;
+    internal static string DisplayName(string key) => key == "JoystickHeartbeat" ? "JoystickCommunication/Heartbeat" : key == "OperatingMode" ? "AMRSystemRemote/Status/OperationMode" : key;
     internal static string BrowseName(string name) => name == "JoystickHeartbeat" ? "Heartbeat" : name.StartsWith("JoystickCommunication/") ? name["JoystickCommunication/".Length..] : name;
     internal static readonly string[] Names = ["ControlOwner", "ACAControlAccepted", "ACAControlActive",
         "Ok", "RemoteDriveEnabled", "SafetyOk", "OperatingMode", "RemoteFault",

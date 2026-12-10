@@ -27,14 +27,13 @@ internal sealed record OpcUaRemoteNodeSet(NodeId ControlOwner, NodeId ACAControl
 
 /// <summary>Optional nodes: absent ones are null and never block the connection.</summary>
 internal sealed record OpcUaOptionalNodes(NodeId? SimulationAngularSpeed, NodeId? RemoteActualLinearSpeed,
-    NodeId? RemoteActualAngularSpeed, NodeId? RemoteOperationMode)
+    NodeId? RemoteActualAngularSpeed)
 {
     internal IEnumerable<(OpcUaField Field, NodeId Node)> Fields => new (OpcUaField, NodeId?)[]
     {
         (OpcUaField.ActualAngularVelocity, SimulationAngularSpeed),
         (OpcUaField.RemoteActualLinearSpeed, RemoteActualLinearSpeed),
-        (OpcUaField.RemoteActualAngularSpeed, RemoteActualAngularSpeed),
-        (OpcUaField.RemoteOperationMode, RemoteOperationMode)
+        (OpcUaField.RemoteActualAngularSpeed, RemoteActualAngularSpeed)
     }.Where(x => x.Item2 is not null).Select(x => (x.Item1, x.Item2!.Value));
 }
 
@@ -91,6 +90,10 @@ internal static class OpcUaMapping
         var simAngular = TryFind(kinematicsChildren, "AngularSpeed", session.NamespaceUris);
         var remote = Find(rootChildren, "AMRRemoteControl", session.NamespaceUris);
         var remoteChildren = await session.BrowseAsync(remote, token);
+        var remoteSystem = Find(remoteChildren, "AMRSystemRemote", session.NamespaceUris);
+        var remoteSystemChildren = await session.BrowseAsync(remoteSystem, token);
+        var remoteStatus = Find(remoteSystemChildren, "Status", session.NamespaceUris, "AMRSystemRemote/Status");
+        var operationMode = Find(await session.BrowseAsync(remoteStatus, token), "OperationMode", session.NamespaceUris, "AMRSystemRemote/Status/OperationMode");
         var communication = Find(remoteChildren, "Communication", session.NamespaceUris);
         var communicationChildren = await session.BrowseAsync(communication, token);
         var joystickCommunication = Find(remoteChildren, "JoystickCommunication", session.NamespaceUris);
@@ -102,7 +105,7 @@ internal static class OpcUaMapping
             Find(communicationChildren, "Ok", session.NamespaceUris, "Communication/Ok"),
             Find(remoteChildren, "RemoteDriveEnabled", session.NamespaceUris),
             Find(remoteChildren, "SafetyOk", session.NamespaceUris),
-            Find(remoteChildren, "OperatingMode", session.NamespaceUris),
+            operationMode,
             Find(remoteChildren, "RemoteFault", session.NamespaceUris),
             Find(remoteChildren, "RemoteLinearSpeed", session.NamespaceUris),
             Find(remoteChildren, "RemoteAngularSpeed", session.NamespaceUris),
@@ -115,28 +118,21 @@ internal static class OpcUaMapping
             Find(joystickCommunicationChildren, "Ok", session.NamespaceUris, "JoystickCommunication/Ok"),
             Find(communicationChildren, "Heartbeat", session.NamespaceUris, "Communication/Heartbeat"),
             Find(remoteChildren, "ACAControlRequest", session.NamespaceUris)),
-            await ResolveOptionalAsync(session, remoteChildren, simAngular, token));
+            await ResolveOptionalAsync(session, remoteSystemChildren, simAngular, token));
     }
 
     private static async Task<OpcUaOptionalNodes?> ResolveOptionalAsync(IOpcUaSession session,
-        IReadOnlyList<ReferenceDescription> remoteChildren, NodeId? simAngular, CancellationToken token)
+        IReadOnlyList<ReferenceDescription> remoteSystemChildren, NodeId? simAngular, CancellationToken token)
     {
-        NodeId? linear = null, angular = null, mode = null;
-        var system = TryFind(remoteChildren, "AMRSystemRemote", session.NamespaceUris);
-        if (system is not null)
+        NodeId? linear = null, angular = null;
+        if (TryFind(remoteSystemChildren, "Kinematics", session.NamespaceUris) is { } kinematics)
         {
-            var systemChildren = await session.BrowseAsync(system.Value, token);
-            if (TryFind(systemChildren, "Kinematics", session.NamespaceUris) is { } kinematics)
-            {
-                var kinematicsChildren = await session.BrowseAsync(kinematics, token);
-                linear = TryFind(kinematicsChildren, "LinearSpeed", session.NamespaceUris);
-                angular = TryFind(kinematicsChildren, "AngularSpeed", session.NamespaceUris);
-            }
-            if (TryFind(systemChildren, "Status", session.NamespaceUris) is { } status)
-                mode = TryFind(await session.BrowseAsync(status, token), "OperationMode", session.NamespaceUris);
+            var kinematicsChildren = await session.BrowseAsync(kinematics, token);
+            linear = TryFind(kinematicsChildren, "LinearSpeed", session.NamespaceUris);
+            angular = TryFind(kinematicsChildren, "AngularSpeed", session.NamespaceUris);
         }
-        return simAngular is null && linear is null && angular is null && mode is null
-            ? null : new OpcUaOptionalNodes(simAngular, linear, angular, mode);
+        return simAngular is null && linear is null && angular is null
+            ? null : new OpcUaOptionalNodes(simAngular, linear, angular);
     }
 
     private static NodeId FindSystem(IReadOnlyList<ReferenceDescription> children, NamespaceTable namespaceUris) =>
@@ -178,7 +174,7 @@ internal static class OpcUaMapping
                 ReadByte(values[3], "ControlOwner"), ReadBoolean(values[4], "ACAControlAccepted"),
                 ReadBoolean(values[5], "ACAControlActive"), ReadBoolean(values[6], "Communication/Ok"),
                 ReadBoolean(values[7], "RemoteDriveEnabled"), ReadBoolean(values[8], "SafetyOk"),
-                ReadByte(values[9], "OperatingMode"), ReadBoolean(values[10], "RemoteFault")),
+                ReadByte(values[9], "AMRSystemRemote/Status/OperationMode"), ReadBoolean(values[10], "RemoteFault")),
             RemoteLinearSpeed = ReadInt16(values[11], "RemoteLinearSpeed"),
             RemoteAngularSpeed = ReadInt16(values[12], "RemoteAngularSpeed"),
             KinematicLimits = new ControllerKinematicLimits(
@@ -203,7 +199,6 @@ internal static class OpcUaMapping
                 OpcUaField.ActualAngularVelocity => snapshot with { ActualAngularVelocity = Float(value.WrappedValue.AsBoxedObject(), field.ToString()) / 10f },
                 OpcUaField.RemoteActualLinearSpeed => snapshot with { RemoteActualLinearSpeed = Float(value.WrappedValue.AsBoxedObject(), field.ToString()) },
                 OpcUaField.RemoteActualAngularSpeed => snapshot with { RemoteActualAngularSpeed = Float(value.WrappedValue.AsBoxedObject(), field.ToString()) / 10f },
-                OpcUaField.RemoteOperationMode => value.WrappedValue.TryGetValue(out byte mode) ? snapshot with { RemoteOperationMode = mode } : snapshot,
                 _ => snapshot
             };
         }

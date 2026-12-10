@@ -31,8 +31,8 @@ Raíz `ns=3;s=ServerInterfaces`; se resuelve por BrowseName (no hay NodeIds fijo
 - `AMRRemoteControl/Communication/{Heartbeat, Timeout, Ok}`: Heartbeat DInt (lo escribe la app cada 100 ms), Ok Bool (PLC), Timeout Time 500 ms (PLC; la app no lo usa).
 - `AMRRemoteControl/JoystickCommunication/{Heartbeat, Ok, Timeout}`: Heartbeat DInt (+1 por ciclo de comando, wrap libre), Ok Bool (PLC), Timeout 500 ms.
 - `AMRSimulation/Communication/{Heartbeat, Timeout, Ok}`: la app lee `Ok` y `AMRSystemSimulated` (AMR_System): `Kinematics/{LinearSpeed mm/s, AngularSpeed 0,1 mrad/s}`, `Carrier0/Position` mm, todo DInt. No existe el nodo `Connected`.
-- `AMRRemoteControl/AMRSystemRemote` (AMR_System, solo lectura): lectura OPCIONAL (`Kinematics/LinearSpeed|AngularSpeed`, `Status/OperationMode`); si falta, se ignora (`OpcUaOptionalNodes`, añadidos tras los 20 campos de `Fields`).
-- Sin cambios: `ACAControlRequest/Accepted/Active`, `ControlOwner`, `RemoteDriveEnabled`, `SafetyOk`, `OperatingMode`, `RemoteFault`, `ACACommandLinearSpeed/AngularSpeed`, `ACADeadman`, `RemoteLinearSpeed/AngularSpeed`, límites `Max*`.
+- `AMRRemoteControl/AMRSystemRemote` (AMR_System, solo lectura): `Status/OperationMode` (Byte) es OBLIGATORIO (ya no existe `OperatingMode` en la raíz); `Kinematics/LinearSpeed|AngularSpeed` son OPCIONALES y se ignoran si faltan (`OpcUaOptionalNodes`, añadidos tras los 20 campos de `Fields`).
+- Sin cambios: `ACAControlRequest/Accepted/Active`, `ControlOwner`, `RemoteDriveEnabled`, `SafetyOk`, `RemoteFault`, `ACACommandLinearSpeed/AngularSpeed`, `ACADeadman`, `RemoteLinearSpeed/AngularSpeed`, límites `Max*`.
 - El PLC aplica velocidades solo con `RemoteDriveEnabled` AND `ACADeadman` AND `JoystickCommunication/Ok`.
 - Intervalos de la app (100 ms) muy por debajo del timeout PLC (500 ms); mantenerlo.
 - Nombres obsoletos que no deben reaparecer: `ACAHeartbeat`, `ACACommunicationOk`, `ACACommandSequence`, `ACACommandFresh`, `GatewayHeartbeat`, `GatewayAvailable`, `Connected`.
