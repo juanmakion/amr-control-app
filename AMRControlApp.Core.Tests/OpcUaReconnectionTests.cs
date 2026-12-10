@@ -447,7 +447,9 @@ public class OpcUaReconnectionTests
             if (node == RemoteNodeId("Communication"))
                 return OpcUaRemoteTestData.Names.Append("Heartbeat").Where(OpcUaRemoteTestData.IsCommunication).Select(field => new ReferenceDescription
                 { BrowseName = new QualifiedName(field, 5), NodeId = RemoteNodeId(field) }).ToArray();
-            if (node == RemoteNodeId("AMRSystemRemote")) return [new ReferenceDescription { BrowseName = new QualifiedName("Status", 5), NodeId = RemoteNodeId("Status") }];
+            if (node == RemoteNodeId("AMRSystemRemote")) return [new ReferenceDescription { BrowseName = new QualifiedName("Status", 5), NodeId = RemoteNodeId("Status") }, new ReferenceDescription { BrowseName = new QualifiedName("Config", 5), NodeId = RemoteNodeId("Config") }];
+            if (node == RemoteNodeId("Config")) return [new ReferenceDescription { BrowseName = new QualifiedName("KinematicsLimits", 5), NodeId = RemoteNodeId("KinematicsLimits") }];
+            if (node == RemoteNodeId("KinematicsLimits")) return OpcUaRemoteTestData.Names.Where(OpcUaRemoteTestData.IsLimit).Select(field => new ReferenceDescription { BrowseName = new QualifiedName(field, 5), NodeId = RemoteNodeId(field) }).ToArray();
             if (node == RemoteNodeId("Status")) return [new ReferenceDescription { BrowseName = new QualifiedName("OperationMode", 5), NodeId = RemoteNodeId("OperatingMode") }];
             if (node == RemoteNodeId("JoystickCommunication"))
                 return OpcUaRemoteTestData.Names.Where(OpcUaRemoteTestData.IsJoystick).Select(field => new ReferenceDescription
@@ -455,7 +457,7 @@ public class OpcUaReconnectionTests
             if (node == RemoteId)
             {
                 await WaitStageAsync("remote-browse", token);
-                return OpcUaRemoteTestData.Names.Append("Heartbeat").Append("ACAControlRequest").Where(x => !OpcUaRemoteTestData.IsCommunication(x) && !OpcUaRemoteTestData.IsJoystick(x) && x != "OperatingMode").Append("AMRSystemRemote").Append("Communication").Append("JoystickCommunication").Select(field => new ReferenceDescription
+                return OpcUaRemoteTestData.Names.Append("Heartbeat").Append("ACAControlRequest").Where(x => !OpcUaRemoteTestData.IsCommunication(x) && !OpcUaRemoteTestData.IsJoystick(x) && x != "OperatingMode" && !OpcUaRemoteTestData.IsLimit(x)).Append("AMRSystemRemote").Append("Communication").Append("JoystickCommunication").Select(field => new ReferenceDescription
                 { BrowseName = new QualifiedName(field, 5), NodeId = RemoteNodeId(field) }).ToArray();
             }
             if (node == Id("Communication")) return [Reference("Ok")];

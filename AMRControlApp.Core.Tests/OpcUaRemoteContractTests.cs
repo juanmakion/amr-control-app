@@ -70,7 +70,7 @@ public class OpcUaRemoteContractTests
         Assert.Equal(Enumerable.Range(0, 17).Select(i => new NodeId($"download-{i}", index)),
             nodes.Fields.Skip(3).Take(17).Select(field => field.Node));
         Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), new NodeId("node-AMRSimulation", 2),
-            new NodeId("node-SimCommunication", 2), new NodeId("node-AMRSystemSimulated", 2), new NodeId("node-Kinematics", 2), new NodeId("node-Carrier0", 2), new NodeId("node-AMRRemoteControl", 2), new NodeId("node-AMRSystemRemote", 2), new NodeId("node-RemoteStatus", 2), new NodeId("node-Communication", 2), new NodeId("node-JoystickCommunication", 2), new NodeId("node-RemoteKinematics", 2) }, session.Browsed);
+            new NodeId("node-SimCommunication", 2), new NodeId("node-AMRSystemSimulated", 2), new NodeId("node-Kinematics", 2), new NodeId("node-Carrier0", 2), new NodeId("node-AMRRemoteControl", 2), new NodeId("node-AMRSystemRemote", 2), new NodeId("node-RemoteStatus", 2), new NodeId("node-RemoteConfig", 2), new NodeId("node-RemoteLimits", 2), new NodeId("node-Communication", 2), new NodeId("node-JoystickCommunication", 2), new NodeId("node-RemoteKinematics", 2) }, session.Browsed);
     }
 
     [Fact]
@@ -146,12 +146,6 @@ public class OpcUaRemoteContractTests
     [InlineData(10, "RemoteFault")]
     [InlineData(11, "RemoteLinearSpeed")]
     [InlineData(12, "RemoteAngularSpeed")]
-    [InlineData(13, "MaxLinearSpeed")]
-    [InlineData(14, "MaxAngularSpeed")]
-    [InlineData(15, "MaxLinearAcceleration")]
-    [InlineData(16, "MaxLinearDeceleration")]
-    [InlineData(17, "MaxAngularAcceleration")]
-    [InlineData(18, "MaxAngularDeceleration")]
     [InlineData(19, "JoystickCommunication/Ok")]
     public async Task Invalid_remote_type_prevents_connected_and_names_the_node(int index, string name)
     {
@@ -167,13 +161,7 @@ public class OpcUaRemoteContractTests
     [Theory]
     [InlineData(11, "RemoteLinearSpeed")]
     [InlineData(12, "RemoteAngularSpeed")]
-    [InlineData(13, "MaxLinearSpeed")]
-    [InlineData(14, "MaxAngularSpeed")]
-    [InlineData(15, "MaxLinearAcceleration")]
-    [InlineData(16, "MaxLinearDeceleration")]
-    [InlineData(17, "MaxAngularAcceleration")]
-    [InlineData(18, "MaxAngularDeceleration")]
-    public void Speed_snapshot_rejects_int32_and_float_values(int index, string name)
+    public void Remote_speed_snapshot_rejects_int32_and_float_values(int index, string name)
     {
         var values = new DataValue[] { new(Variant.From(true)), new(Variant.From(1f)), new(Variant.From(2f)) }
             .Concat(OpcUaRemoteTestData.Values()).ToArray();
@@ -181,6 +169,19 @@ public class OpcUaRemoteContractTests
         Assert.Contains(name, Assert.Throws<InvalidDataException>(() => OpcUaMapping.Convert(values)).Message);
         values[index] = new DataValue(Variant.From(1f));
         Assert.Contains(name, Assert.Throws<InvalidDataException>(() => OpcUaMapping.Convert(values)).Message);
+    }
+
+    [Fact]
+    public void Limits_accept_dint_in_int16_range_and_reject_out_of_range_or_float()
+    {
+        var values = new DataValue[] { new(Variant.From(true)), new(Variant.From(1f)), new(Variant.From(2f)) }
+            .Concat(OpcUaRemoteTestData.Values()).ToArray();
+        values[13] = new DataValue(Variant.From(2000));
+        Assert.Equal((short)2000, OpcUaMapping.Convert(values).KinematicLimits!.MaxLinearSpeed);
+        values[13] = new DataValue(Variant.From(100000));
+        Assert.Contains("AMRSystemRemote/Config/KinematicsLimits/MaxLinearSpeed", Assert.Throws<InvalidDataException>(() => OpcUaMapping.Convert(values)).Message);
+        values[13] = new DataValue(Variant.From(1f));
+        Assert.Contains("MaxLinearSpeed", Assert.Throws<InvalidDataException>(() => OpcUaMapping.Convert(values)).Message);
     }
 
     [Theory]
@@ -232,13 +233,14 @@ public class OpcUaRemoteContractTests
 
 internal static class OpcUaRemoteTestData
 {
+    internal static bool IsLimit(string name) => name.StartsWith("Max");
     internal static bool IsCommunication(string name) => name is "Ok" or "Heartbeat";
     internal static bool IsJoystick(string name) => name == "JoystickHeartbeat" || name.StartsWith("JoystickCommunication/");
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ReferenceDescription, string> Keys = new();
     internal static ReferenceDescription Tag(ReferenceDescription reference, string key) { if (IsJoystick(key)) Keys.Add(reference, key); return reference; }
     internal static bool IsJoystickReference(ReferenceDescription reference) => Keys.TryGetValue(reference, out _);
     internal static string Key(ReferenceDescription reference) => Keys.TryGetValue(reference, out var key) ? key : reference.BrowseName.Name;
-    internal static string DisplayName(string key) => key == "JoystickHeartbeat" ? "JoystickCommunication/Heartbeat" : key == "OperatingMode" ? "AMRSystemRemote/Status/OperationMode" : key;
+    internal static string DisplayName(string key) => OpcUaRemoteTestData.IsLimit(key) ? $"AMRSystemRemote/Config/KinematicsLimits/{key}" : key == "JoystickHeartbeat" ? "JoystickCommunication/Heartbeat" : key == "OperatingMode" ? "AMRSystemRemote/Status/OperationMode" : key;
     internal static string BrowseName(string name) => name == "JoystickHeartbeat" ? "Heartbeat" : name.StartsWith("JoystickCommunication/") ? name["JoystickCommunication/".Length..] : name;
     internal static readonly string[] Names = ["ControlOwner", "ACAControlAccepted", "ACAControlActive",
         "Ok", "RemoteDriveEnabled", "SafetyOk", "OperatingMode", "RemoteFault",

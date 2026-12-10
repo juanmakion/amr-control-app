@@ -94,6 +94,10 @@ internal static class OpcUaMapping
         var remoteSystemChildren = await session.BrowseAsync(remoteSystem, token);
         var remoteStatus = Find(remoteSystemChildren, "Status", session.NamespaceUris, "AMRSystemRemote/Status");
         var operationMode = Find(await session.BrowseAsync(remoteStatus, token), "OperationMode", session.NamespaceUris, "AMRSystemRemote/Status/OperationMode");
+        var limits = Find(remoteSystemChildren, "Config", session.NamespaceUris, "AMRSystemRemote/Config");
+        var limitsGroup = Find(await session.BrowseAsync(limits, token), "KinematicsLimits", session.NamespaceUris, "AMRSystemRemote/Config/KinematicsLimits");
+        var limitChildren = await session.BrowseAsync(limitsGroup, token);
+        NodeId Limit(string name) => Find(limitChildren, name, session.NamespaceUris, $"AMRSystemRemote/Config/KinematicsLimits/{name}");
         var communication = Find(remoteChildren, "Communication", session.NamespaceUris);
         var communicationChildren = await session.BrowseAsync(communication, token);
         var joystickCommunication = Find(remoteChildren, "JoystickCommunication", session.NamespaceUris);
@@ -109,12 +113,12 @@ internal static class OpcUaMapping
             Find(remoteChildren, "RemoteFault", session.NamespaceUris),
             Find(remoteChildren, "RemoteLinearSpeed", session.NamespaceUris),
             Find(remoteChildren, "RemoteAngularSpeed", session.NamespaceUris),
-            Find(remoteChildren, "MaxLinearSpeed", session.NamespaceUris),
-            Find(remoteChildren, "MaxAngularSpeed", session.NamespaceUris),
-            Find(remoteChildren, "MaxLinearAcceleration", session.NamespaceUris),
-            Find(remoteChildren, "MaxLinearDeceleration", session.NamespaceUris),
-            Find(remoteChildren, "MaxAngularAcceleration", session.NamespaceUris),
-            Find(remoteChildren, "MaxAngularDeceleration", session.NamespaceUris),
+            Limit("MaxLinearSpeed"),
+            Limit("MaxAngularSpeed"),
+            Limit("MaxLinearAcceleration"),
+            Limit("MaxLinearDeceleration"),
+            Limit("MaxAngularAcceleration"),
+            Limit("MaxAngularDeceleration"),
             Find(joystickCommunicationChildren, "Ok", session.NamespaceUris, "JoystickCommunication/Ok"),
             Find(communicationChildren, "Heartbeat", session.NamespaceUris, "Communication/Heartbeat"),
             Find(remoteChildren, "ACAControlRequest", session.NamespaceUris)),
@@ -178,9 +182,9 @@ internal static class OpcUaMapping
             RemoteLinearSpeed = ReadInt16(values[11], "RemoteLinearSpeed"),
             RemoteAngularSpeed = ReadInt16(values[12], "RemoteAngularSpeed"),
             KinematicLimits = new ControllerKinematicLimits(
-                ReadInt16(values[13], "MaxLinearSpeed"), ReadInt16(values[14], "MaxAngularSpeed"),
-                ReadInt16(values[15], "MaxLinearAcceleration"), ReadInt16(values[16], "MaxLinearDeceleration"),
-                ReadInt16(values[17], "MaxAngularAcceleration"), ReadInt16(values[18], "MaxAngularDeceleration")),
+                ReadLimit(values[13], "AMRSystemRemote/Config/KinematicsLimits/MaxLinearSpeed"), ReadLimit(values[14], "AMRSystemRemote/Config/KinematicsLimits/MaxAngularSpeed"),
+                ReadLimit(values[15], "AMRSystemRemote/Config/KinematicsLimits/MaxLinearAcceleration"), ReadLimit(values[16], "AMRSystemRemote/Config/KinematicsLimits/MaxLinearDeceleration"),
+                ReadLimit(values[17], "AMRSystemRemote/Config/KinematicsLimits/MaxAngularAcceleration"), ReadLimit(values[18], "AMRSystemRemote/Config/KinematicsLimits/MaxAngularDeceleration")),
             JoystickOk = StatusCode.IsGood(values[19].StatusCode) ? ReadBoolean(values[19], "JoystickCommunication/Ok") : null
         };
         for (var i = 0; i < optional.Length; i++)
@@ -213,6 +217,14 @@ internal static class OpcUaMapping
         if (!value.WrappedValue.TryGetValue(out short result))
             throw new InvalidDataException($"OPC UA node '{name}' must be an Int16 but has type {Describe(value)}.");
         return result;
+    }
+
+    private static short ReadLimit(DataValue value, string name)
+    {
+        if (!StatusCode.IsGood(value.StatusCode)) throw new InvalidDataException($"OPC UA node '{name}' has non-good status {value.StatusCode}.");
+        if (value.WrappedValue.TryGetValue(out short small)) return small;
+        if (value.WrappedValue.TryGetValue(out int number) && number is >= short.MinValue and <= short.MaxValue) return (short)number;
+        throw new InvalidDataException($"OPC UA node '{name}' must be a DInt within Int16 range but has type {Describe(value)}.");
     }
 
     private static bool ReadBoolean(DataValue value, string name)
@@ -253,7 +265,7 @@ internal static class OpcUaMapping
             return snapshot with { JoystickOk = ReadBoolean(value, field.ToString()) };
         if (field is >= OpcUaField.MaxLinearSpeed and <= OpcUaField.MaxAngularDeceleration)
         {
-            var number = ReadInt16(value, field.ToString());
+            var number = ReadLimit(value, $"AMRSystemRemote/Config/KinematicsLimits/{field}");
             var limits = snapshot.KinematicLimits ?? new ControllerKinematicLimits();
             limits = field switch
             {
