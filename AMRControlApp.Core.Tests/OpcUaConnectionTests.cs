@@ -40,7 +40,7 @@ public class OpcUaConnectionTests
     [InlineData(0)]
     [InlineData("true")]
     public void Boolean_rejects_non_boolean_values(object input) =>
-        Assert.Contains("Connected", Assert.Throws<InvalidDataException>(() => OpcUaMapping.Convert(Values(input, 1f, 2f))).Message);
+        Assert.Contains("Communication/Ok", Assert.Throws<InvalidDataException>(() => OpcUaMapping.Convert(Values(input, 1f, 2f))).Message);
 
     [Theory]
     [InlineData(1.25, 1.25f)]
@@ -82,7 +82,7 @@ public class OpcUaConnectionTests
     }
 
     [Theory]
-    [InlineData("Connected")]
+    [InlineData("Communication")]
     [InlineData("ActualLinearVelocity")]
     [InlineData("LifterActualHeight")]
     public async Task Missing_required_node_names_the_node(string missing)
@@ -100,7 +100,7 @@ public class OpcUaConnectionTests
         fake.Children = [.. fake.Children, fake.Children[0]];
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => OpcUaMapping.ResolveAsync(fake, CancellationToken.None));
         Assert.Contains("ambiguous", error.Message);
-        Assert.Contains("Connected", error.Message);
+        Assert.Contains("Communication", error.Message);
     }
 
     [Fact]
@@ -126,9 +126,9 @@ public class OpcUaConnectionTests
     {
         var fake = new FakeSession();
         var index = fake.NamespaceUris.GetIndexOrAppend("urn:test:dynamic");
-        fake.Children[0].NodeId = new ExpandedNodeId("dynamic-id", "urn:test:dynamic", 0);
+        fake.SimCommunicationChildren[0].NodeId = new ExpandedNodeId("dynamic-id", "urn:test:dynamic", 0);
         var nodes = await OpcUaMapping.ResolveAsync(fake, CancellationToken.None);
-        Assert.Equal(new NodeId("dynamic-id", index), nodes.Connected);
+        Assert.Equal(new NodeId("dynamic-id", index), nodes.SimulationCommunicationOk);
     }
 
     [Fact]
@@ -139,12 +139,12 @@ public class OpcUaConnectionTests
         await using var connection = new OpcUaControllerConnection(settings, (_, _) => Task.FromResult<IOpcUaSession>(fake));
         await connection.ConnectAsync();
         Assert.Equal(settings, fake.SubscriptionSettings);
-        Assert.Equal(new NodeId("node-Connected", 2), fake.SubscribedNodes!.Connected);
+        Assert.Equal(new NodeId("node-SimOk", 2), fake.SubscribedNodes!.SimulationCommunicationOk);
         Assert.Equal(new NodeId("node-ActualLinearVelocity", 2), fake.SubscribedNodes.ActualLinearVelocity);
         Assert.Equal(new NodeId("node-LifterActualHeight", 2), fake.SubscribedNodes.LifterActualHeight);
         var first = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
         Assert.Equal((true, 3.5f, 4.5f), (first.PlcConnected, first.ActualLinearVelocity, first.LifterActualHeightMm));
-        fake.Change(OpcUaField.Connected, Value(false));
+        fake.Change(OpcUaField.SimulationCommunicationOk, Value(false));
         var second = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
         Assert.Equal((false, 3.5f, 4.5f), (second.PlcConnected, second.ActualLinearVelocity, second.LifterActualHeightMm));
         fake.Change(OpcUaField.ActualLinearVelocity, Value(7f));
@@ -180,7 +180,7 @@ public class OpcUaConnectionTests
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
         await connection.ConnectAsync();
         await connection.ReceiveAsync();
-        fake.Change(OpcUaField.Connected, Value("bad"));
+        fake.Change(OpcUaField.SimulationCommunicationOk, Value("bad"));
         fake.Change(OpcUaField.ActualLinearVelocity, Value(88f).WithStatus(StatusCodes.Bad));
         fake.Change(OpcUaField.LifterActualHeight, Value(6f));
         fake.Change(OpcUaField.LifterActualHeight, Value(7f));
@@ -192,13 +192,13 @@ public class OpcUaConnectionTests
     public async Task Initial_read_precedes_buffered_changes_even_during_initialization()
     {
         var fake = new FakeSession { BlockReads = true, ReleaseRead = new(TaskCreationOptions.RunContinuationsAsynchronously) };
-        fake.OnSubscribe = () => fake.Change(OpcUaField.Connected, Value(false));
+        fake.OnSubscribe = () => fake.Change(OpcUaField.SimulationCommunicationOk, Value(false));
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
         var connect = connection.ConnectAsync();
         await fake.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
         fake.Change(OpcUaField.ActualLinearVelocity, Value(8f));
-        fake.Change(OpcUaField.Connected, Value(true));
-        fake.Change(OpcUaField.Connected, Value("invalid"));
+        fake.Change(OpcUaField.SimulationCommunicationOk, Value(true));
+        fake.Change(OpcUaField.SimulationCommunicationOk, Value("invalid"));
         fake.ReleaseRead.SetResult();
         await connect;
         var first = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
@@ -222,7 +222,7 @@ public class OpcUaConnectionTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => connection.ReceiveAsync());
         await connection.DisconnectAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => receive);
-        fake.Change(OpcUaField.Connected, Value(false));
+        fake.Change(OpcUaField.SimulationCommunicationOk, Value(false));
         fake.Lose();
         await connection.DisconnectAsync();
         Assert.Equal(new[] { "subscription", "session" }, fake.DisposalOrder);
@@ -290,7 +290,7 @@ public class OpcUaConnectionTests
         await connection.DisconnectAsync();
         await connection.ConnectAsync();
         await connection.ReceiveAsync();
-        old.Change(OpcUaField.Connected, Value(false));
+        old.Change(OpcUaField.SimulationCommunicationOk, Value(false));
         old.Lose();
         current.Change(OpcUaField.LifterActualHeight, Value(7f));
         var update = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
@@ -416,8 +416,8 @@ public class OpcUaConnectionTests
     {
         public NamespaceTable NamespaceUris { get; } = new();
         public ReferenceDescription[] Root { get; set; } = [Reference("AMRSimulation"), Reference("AMRRemoteControl")];
-        public ReferenceDescription[] Children { get; set; } = [Reference("Connected"), Reference("ActualLinearVelocity"), Reference("LifterActualHeight")];
-        public ReferenceDescription[] RemoteChildren { get; set; } = OpcUaRemoteTestData.Names.Append("Heartbeat").Append("ACAControlRequest").Select(Reference).ToArray();
+        public ReferenceDescription[] Children { get; set; } = [Reference("Communication", "node-SimCommunication"), Reference("ActualLinearVelocity"), Reference("LifterActualHeight")];
+        public ReferenceDescription[] RemoteChildren { get; set; } = OpcUaRemoteTestData.Names.Append("Heartbeat").Append("ACAControlRequest").Select(x => Reference(x)).ToArray();
         public List<NodeId> Browsed { get; } = [];
         public Dictionary<string, DataValue> CommandValues { get; } = new()
         {
@@ -440,7 +440,7 @@ public class OpcUaConnectionTests
             CommandWrites.Enqueue((name, value.AsBoxedObject()));
             return OnCommandWrite?.Invoke(name, value, token) ?? Task.CompletedTask;
         }
-        public void AddCommandNodes() => RemoteChildren = [.. RemoteChildren, .. CommandValues.Keys.Select(Reference)];
+        public void AddCommandNodes() => RemoteChildren = [.. RemoteChildren, .. CommandValues.Keys.Select(x => Reference(x))];
         public int Reads { get; private set; }
         public int Disposed { get; private set; }
         public bool BlockReads { get; set; }
@@ -472,7 +472,8 @@ public class OpcUaConnectionTests
         }
         public OpcUaNodeSet? LastNodes { get; private set; }
         public TaskCompletionSource ReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private static ReferenceDescription Reference(string name) => new() { BrowseName = new QualifiedName(name, 2), NodeId = new NodeId("node-" + name, 2) };
+        private static ReferenceDescription Reference(string name, string? id = null) => new() { BrowseName = new QualifiedName(name, 2), NodeId = new NodeId(id ?? "node-" + name, 2) };
+        public ReferenceDescription[] SimCommunicationChildren { get; set; } = [Reference("Ok", "node-SimOk")];
         public Task<IReadOnlyList<ReferenceDescription>> BrowseAsync(NodeId node, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
@@ -481,6 +482,7 @@ public class OpcUaConnectionTests
             Browsed.Add(node);
             return Task.FromResult<IReadOnlyList<ReferenceDescription>>(node == new NodeId("ServerInterfaces", 3) ? Root :
                 node == new NodeId("node-AMRRemoteControl", 2) ? RemoteChildren.Where(x => !OpcUaRemoteTestData.IsCommunication(x.BrowseName.Name)).Append(Reference("Communication")).ToArray() :
+                node == new NodeId("node-SimCommunication", 2) ? SimCommunicationChildren :
                 node == new NodeId("node-Communication", 2) ? RemoteChildren.Where(x => OpcUaRemoteTestData.IsCommunication(x.BrowseName.Name)).ToArray() : Children);
         }
         public Task WriteHeartbeatAsync(NodeId node, int value, CancellationToken token)

@@ -114,8 +114,8 @@ public class OpcUaReconnectionTests
         (await delay.NextAsync()).Release();
         var snapshot = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.Equal((false, 31f, 42f), (snapshot.PlcConnected, snapshot.ActualLinearVelocity, snapshot.LifterActualHeightMm));
-        Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), second.TelemetryId, second.RemoteId }, second.Browsed);
-        Assert.Equal(new OpcUaNodeSet(second.Id("Connected"), second.Id("ActualLinearVelocity"), second.Id("LifterActualHeight"),
+        Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), second.TelemetryId, second.Id("Communication"), second.RemoteId, second.RemoteNodeId("Communication") }, second.Browsed);
+        Assert.Equal(new OpcUaNodeSet(second.Id("Ok"), second.Id("ActualLinearVelocity"), second.Id("LifterActualHeight"),
             OpcUaRemoteTestData.Nodes(second.RemoteNodeId)), second.Nodes);
         Assert.Equal(second.RemoteState, snapshot.RemoteControl);
         Assert.Equal(((short)250, (short)-500), (snapshot.RemoteLinearSpeed, snapshot.RemoteAngularSpeed));
@@ -453,9 +453,10 @@ public class OpcUaReconnectionTests
                 return OpcUaRemoteTestData.Names.Append("Heartbeat").Append("ACAControlRequest").Where(x => !OpcUaRemoteTestData.IsCommunication(x)).Append("Communication").Select(field => new ReferenceDescription
                 { BrowseName = new QualifiedName(field, 5), NodeId = RemoteNodeId(field) }).ToArray();
             }
+            if (node == Id("Communication")) return [Reference("Ok")];
             Assert.Equal(TelemetryId, node);
-            return MissingHeight ? [Reference("Connected"), Reference("ActualLinearVelocity")] :
-                [Reference("Connected"), Reference("ActualLinearVelocity"), Reference("LifterActualHeight")];
+            return MissingHeight ? [Reference("Communication"), Reference("ActualLinearVelocity")] :
+                [Reference("Communication"), Reference("ActualLinearVelocity"), Reference("LifterActualHeight")];
         }
         private ReferenceDescription Reference(string field) => new() { BrowseName = new QualifiedName(field, 4), NodeId = Id(field) };
         public async Task<IOpcUaSubscription> SubscribeAsync(OpcUaNodeSet nodes, ConnectionSettings settings,

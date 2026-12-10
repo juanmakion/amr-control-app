@@ -64,13 +64,13 @@ public class OpcUaRemoteContractTests
         for (var i = 0; i < session.RemoteChildren.Length; i++)
             session.RemoteChildren[i].NodeId = new ExpandedNodeId($"download-{i}", "urn:remote:download", 0);
         var nodes = await OpcUaMapping.ResolveAsync(session, CancellationToken.None);
-        Assert.Equal(new NodeId("node-Connected", 2), nodes.Connected);
+        Assert.Equal(new NodeId("node-SimOk", 2), nodes.SimulationCommunicationOk);
         Assert.Equal(new NodeId("node-ActualLinearVelocity", 2), nodes.ActualLinearVelocity);
         Assert.Equal(new NodeId("node-LifterActualHeight", 2), nodes.LifterActualHeight);
         Assert.Equal(Enumerable.Range(0, 17).Select(i => new NodeId($"download-{i}", index)),
             nodes.Fields.Skip(3).Select(field => field.Node));
         Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), new NodeId("node-AMRSimulation", 2),
-            new NodeId("node-AMRRemoteControl", 2), new NodeId("node-Communication", 2) }, session.Browsed);
+            new NodeId("node-SimCommunication", 2), new NodeId("node-AMRRemoteControl", 2), new NodeId("node-Communication", 2) }, session.Browsed);
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public class OpcUaRemoteContractTests
         session.Change(OpcUaField.RemoteFault, new DataValue(Variant.From(true)));
         var fault = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
         Assert.Equal(owner.RemoteControl! with { RemoteFault = true }, fault.RemoteControl);
-        session.Change(OpcUaField.Connected, new DataValue(Variant.From(false)));
+        session.Change(OpcUaField.SimulationCommunicationOk, new DataValue(Variant.From(false)));
         var telemetry = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
         Assert.Equal(fault.RemoteControl, telemetry.RemoteControl);
         Assert.False(telemetry.PlcConnected);

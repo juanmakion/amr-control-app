@@ -25,12 +25,12 @@ internal sealed record OpcUaRemoteNodeSet(NodeId ControlOwner, NodeId ACAControl
     NodeId MaxLinearAcceleration, NodeId MaxLinearDeceleration, NodeId MaxAngularAcceleration, NodeId MaxAngularDeceleration,
     NodeId ACACommandFresh, NodeId CommunicationHeartbeat, NodeId ACAControlRequest);
 
-internal sealed record OpcUaNodeSet(NodeId Connected, NodeId ActualLinearVelocity, NodeId LifterActualHeight,
+internal sealed record OpcUaNodeSet(NodeId SimulationCommunicationOk, NodeId ActualLinearVelocity, NodeId LifterActualHeight,
     OpcUaRemoteNodeSet Remote)
 {
     internal IEnumerable<(OpcUaField Field, NodeId Node)> Fields =>
     [
-        (OpcUaField.Connected, Connected),
+        (OpcUaField.SimulationCommunicationOk, SimulationCommunicationOk),
         (OpcUaField.ActualLinearVelocity, ActualLinearVelocity),
         (OpcUaField.LifterActualHeight, LifterActualHeight),
         (OpcUaField.ControlOwner, Remote.ControlOwner),
@@ -62,7 +62,9 @@ internal static class OpcUaMapping
         var rootChildren = await session.BrowseAsync(Root, token);
         var telemetry = Find(rootChildren, "AMRSimulation", session.NamespaceUris);
         var children = await session.BrowseAsync(telemetry, token);
-        var connected = Find(children, "Connected", session.NamespaceUris);
+        var simCommunication = Find(children, "Communication", session.NamespaceUris);
+        var simCommunicationChildren = await session.BrowseAsync(simCommunication, token);
+        var connected = Find(simCommunicationChildren, "Ok", session.NamespaceUris);
         var velocity = Find(children, "ActualLinearVelocity", session.NamespaceUris);
         var height = Find(children, "LifterActualHeight", session.NamespaceUris);
         var remote = Find(rootChildren, "AMRRemoteControl", session.NamespaceUris);
@@ -106,12 +108,12 @@ internal static class OpcUaMapping
     internal static ControllerTelemetry Convert(IReadOnlyList<DataValue> values)
     {
         if (values.Count != 20) throw new InvalidDataException("OPC UA read did not return twenty values.");
-        string[] names = ["Connected", "ActualLinearVelocity", "LifterActualHeight"];
+        string[] names = ["Communication/Ok", "ActualLinearVelocity", "LifterActualHeight"];
         for (var i = 0; i < 3; i++)
             if (!StatusCode.IsGood(values[i].StatusCode))
                 throw new InvalidDataException($"OPC UA node '{names[i]}' has non-good status {values[i].StatusCode}.");
         if (!values[0].WrappedValue.TryGetValue(out bool connected))
-            throw new InvalidDataException("OPC UA node 'Connected' must be a Boolean.");
+            throw new InvalidDataException("OPC UA node 'Communication/Ok' must be a Boolean.");
         return new ControllerTelemetry(ActualLinearVelocity: Float(values[1].WrappedValue.AsBoxedObject(), names[1]),
             LifterActualHeightMm: Float(values[2].WrappedValue.AsBoxedObject(), names[2]), PlcConnected: connected)
         {
@@ -154,9 +156,9 @@ internal static class OpcUaMapping
     internal static ControllerTelemetry Apply(ControllerTelemetry snapshot, OpcUaField field, DataValue value)
     {
         if (!StatusCode.IsGood(value.StatusCode)) throw new InvalidDataException($"OPC UA node '{field}' has non-good status.");
-        if (field == OpcUaField.Connected)
+        if (field == OpcUaField.SimulationCommunicationOk)
         {
-            if (!value.WrappedValue.TryGetValue(out bool connected)) throw new InvalidDataException("OPC UA node 'Connected' must be a Boolean.");
+            if (!value.WrappedValue.TryGetValue(out bool connected)) throw new InvalidDataException("OPC UA node 'Communication/Ok' must be a Boolean.");
             return snapshot with { PlcConnected = connected };
         }
         if (field == OpcUaField.ActualLinearVelocity || field == OpcUaField.LifterActualHeight)
