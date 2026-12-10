@@ -238,6 +238,10 @@ public partial class ControllerViewModel : ObservableObject
                 try { _service.SetJoystickCommand(linear, angular, started); }
                 catch (Exception ex) { _joystickInteracting = false; ConnectionErrorText = $"Joystick command unavailable: {ex.Message}"; }
             }
+            if (_joystickInteracting)
+                ConnectionErrorText = JoystickMath.ZeroSpeedReason(JoystickLinearPercent, SpeedLimit, KinematicLimits?.MaxLinearSpeed, "MaxLinearSpeed")
+                    ?? JoystickMath.ZeroSpeedReason(JoystickAngularPercent, SpeedLimit, KinematicLimits?.MaxAngularSpeed, "MaxAngularSpeed")
+                    ?? ConnectionErrorText;
             return;
         }
         if (!CanControl) { _service.SetMove(0, 0); return; }

@@ -63,6 +63,15 @@ public class JoystickMathTests
     }
 
     [Fact]
+    public void Zero_limit_is_reported_when_output_is_non_zero()
+    {
+        Assert.Contains("MaxLinearSpeed", JoystickMath.ZeroSpeedReason(50, 100, 0, "MaxLinearSpeed"));
+        Assert.Contains("slider", JoystickMath.ZeroSpeedReason(50, 0, 2000, "MaxLinearSpeed"));
+        Assert.Null(JoystickMath.ZeroSpeedReason(0, 100, 0, "MaxLinearSpeed"));
+        Assert.Null(JoystickMath.ZeroSpeedReason(50, 100, 2000, "MaxLinearSpeed"));
+    }
+
+    [Fact]
     public void Shaped_partial_axes_feed_requested_speed_without_reshaping()
     {
         var output = JoystickMath.ShapeAxes(-0.54, 0.54);

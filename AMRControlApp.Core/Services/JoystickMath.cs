@@ -17,6 +17,15 @@ public static class JoystickMath
     public static (double Linear, double Angular) ShapeAxes(double x, double y) =>
         (Shape(y) * 100.0, -Shape(x) * 100.0);
 
+    /// <summary>Explains why a non-zero joystick output yields a zero setpoint (PLC limit or speed slider at 0), or null.</summary>
+    public static string? ZeroSpeedReason(double outputPercent, double speedLimitPercent, short? maximum, string limitName)
+    {
+        if (!double.IsFinite(outputPercent) || !double.IsFinite(speedLimitPercent) || outputPercent == 0) return null;
+        if (maximum == 0) return $"{limitName} is 0 on the PLC, so the speed command is always 0.";
+        if (Math.Clamp(speedLimitPercent, 0.0, 100.0) == 0) return "The speed limit slider is 0%, so the speed command is always 0.";
+        return null;
+    }
+
     /// <summary>Calculates a diagnostic setpoint from shaped percentage and a PLC limit.</summary>
     public static short? RequestedSpeed(double outputPercent, double speedLimitPercent, short? maximum)
     {
