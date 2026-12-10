@@ -169,7 +169,7 @@ public class OpcUaConnectionTests
         Assert.Equal(20, items.Count);
         Assert.Equal(nodes.Fields.Select(field => field.Node), items.Select(x => x.StartNodeId));
         Assert.Equal(Enum.GetValues<OpcUaField>(), items.Select(x => (OpcUaField)x.Handle!));
-        Assert.Equal(OpcUaRemoteTestData.Names.Select(n => n == "Ok" ? "CommunicationOk" : n), items.Skip(3).Select(item => item.Handle!.ToString()));
+        Assert.Equal(OpcUaRemoteTestData.Names.Select(n => n == "Ok" ? "CommunicationOk" : n == "JoystickCommunication/Ok" ? "JoystickOk" : n), items.Skip(3).Select(item => item.Handle!.ToString()));
         Assert.All(items, item => { Assert.Equal(Attributes.Value, item.AttributeId); Assert.Equal(37, item.SamplingInterval); Assert.Equal(4u, item.QueueSize); Assert.False(item.DiscardOldest); });
     }
 
@@ -424,7 +424,7 @@ public class OpcUaConnectionTests
             ["ACACommandLinearSpeed"] = new(Variant.From((short)0)),
             ["ACACommandAngularSpeed"] = new(Variant.From((short)0)),
             ["ACADeadman"] = new(Variant.From(false)),
-            ["ACACommandSequence"] = new(Variant.From((ushort)0))
+            ["JoystickHeartbeat"] = new(Variant.From((int)0))
         };
         public System.Collections.Concurrent.ConcurrentQueue<(string Name, object? Value)> CommandWrites { get; } = new();
         public Task<DataValue> ReadCommandValueAsync(NodeId node, CancellationToken token)
@@ -472,7 +472,7 @@ public class OpcUaConnectionTests
         }
         public OpcUaNodeSet? LastNodes { get; private set; }
         public TaskCompletionSource ReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private static ReferenceDescription Reference(string name, string? id = null) => new() { BrowseName = new QualifiedName(name, 2), NodeId = new NodeId(id ?? "node-" + name, 2) };
+        private static ReferenceDescription Reference(string name, string? id = null) => OpcUaRemoteTestData.Tag(new() { BrowseName = new QualifiedName(OpcUaRemoteTestData.BrowseName(name), 2), NodeId = new NodeId(id ?? "node-" + name, 2) }, name);
         public ReferenceDescription[] SimCommunicationChildren { get; set; } = [Reference("Ok", "node-SimOk")];
         public Task<IReadOnlyList<ReferenceDescription>> BrowseAsync(NodeId node, CancellationToken token)
         {
@@ -481,9 +481,10 @@ public class OpcUaConnectionTests
             token.ThrowIfCancellationRequested();
             Browsed.Add(node);
             return Task.FromResult<IReadOnlyList<ReferenceDescription>>(node == new NodeId("ServerInterfaces", 3) ? Root :
-                node == new NodeId("node-AMRRemoteControl", 2) ? RemoteChildren.Where(x => !OpcUaRemoteTestData.IsCommunication(x.BrowseName.Name)).Append(Reference("Communication")).ToArray() :
+                node == new NodeId("node-AMRRemoteControl", 2) ? RemoteChildren.Where(x => !OpcUaRemoteTestData.IsCommunication(x.BrowseName.Name) && !OpcUaRemoteTestData.IsJoystickReference(x)).Append(Reference("Communication")).Append(Reference("JoystickCommunication")).ToArray() :
+                node == new NodeId("node-JoystickCommunication", 2) ? RemoteChildren.Where(OpcUaRemoteTestData.IsJoystickReference).ToArray() :
                 node == new NodeId("node-SimCommunication", 2) ? SimCommunicationChildren :
-                node == new NodeId("node-Communication", 2) ? RemoteChildren.Where(x => OpcUaRemoteTestData.IsCommunication(x.BrowseName.Name)).ToArray() : Children);
+                node == new NodeId("node-Communication", 2) ? RemoteChildren.Where(x => OpcUaRemoteTestData.IsCommunication(x.BrowseName.Name) && !OpcUaRemoteTestData.IsJoystickReference(x)).ToArray() : Children);
         }
         public Task WriteHeartbeatAsync(NodeId node, int value, CancellationToken token)
         {

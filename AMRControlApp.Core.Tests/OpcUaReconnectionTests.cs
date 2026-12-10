@@ -120,7 +120,7 @@ public class OpcUaReconnectionTests
         Assert.Equal(second.RemoteState, snapshot.RemoteControl);
         Assert.Equal(((short)250, (short)-500), (snapshot.RemoteLinearSpeed, snapshot.RemoteAngularSpeed));
         Assert.Equal(OpcUaRemoteTestData.Limits, snapshot.KinematicLimits);
-        Assert.False(snapshot.ACACommandFresh);
+        Assert.False(snapshot.JoystickOk);
         Assert.NotEqual(first.RemoteState, snapshot.RemoteControl);
         Assert.NotEqual(first.Nodes!.Remote, second.Nodes!.Remote);
         Assert.NotEqual(first.Nodes, second.Nodes);
@@ -447,10 +447,13 @@ public class OpcUaReconnectionTests
             if (node == RemoteNodeId("Communication"))
                 return OpcUaRemoteTestData.Names.Append("Heartbeat").Where(OpcUaRemoteTestData.IsCommunication).Select(field => new ReferenceDescription
                 { BrowseName = new QualifiedName(field, 5), NodeId = RemoteNodeId(field) }).ToArray();
+            if (node == RemoteNodeId("JoystickCommunication"))
+                return OpcUaRemoteTestData.Names.Where(OpcUaRemoteTestData.IsJoystick).Select(field => new ReferenceDescription
+                { BrowseName = new QualifiedName(OpcUaRemoteTestData.BrowseName(field), 5), NodeId = RemoteNodeId(field) }).ToArray();
             if (node == RemoteId)
             {
                 await WaitStageAsync("remote-browse", token);
-                return OpcUaRemoteTestData.Names.Append("Heartbeat").Append("ACAControlRequest").Where(x => !OpcUaRemoteTestData.IsCommunication(x)).Append("Communication").Select(field => new ReferenceDescription
+                return OpcUaRemoteTestData.Names.Append("Heartbeat").Append("ACAControlRequest").Where(x => !OpcUaRemoteTestData.IsCommunication(x) && !OpcUaRemoteTestData.IsJoystick(x)).Append("Communication").Append("JoystickCommunication").Select(field => new ReferenceDescription
                 { BrowseName = new QualifiedName(field, 5), NodeId = RemoteNodeId(field) }).ToArray();
             }
             if (node == Id("Communication")) return [Reference("Ok")];

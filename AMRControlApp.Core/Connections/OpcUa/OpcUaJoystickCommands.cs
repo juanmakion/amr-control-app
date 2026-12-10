@@ -14,7 +14,7 @@ public sealed partial class OpcUaControllerConnection
     public event Action? JoystickDiagnosticsChanged;
 
     public bool JoystickConnected { get { lock (_sync) return  _run is not null && _state is ControllerConnectionState.Connected or ControllerConnectionState.Reconnecting; } }
-    public ushort? JoystickCommittedSequence { get { lock (_sync) return _lastJoystickPublisher is { HasCommittedSequence: true } publisher ? publisher.CommittedSequence : null; } }
+    public int? JoystickCommittedSequence { get { lock (_sync) return _lastJoystickPublisher is { HasCommittedSequence: true } publisher ? publisher.CommittedSequence : null; } }
     public bool JoystickCommittedDeadman { get { lock (_sync) return _lastJoystickPublisher?.CommittedDeadman == true; } }
     public Exception? JoystickCommandError { get { lock (_sync) return _joystickSetupError ?? _lastJoystickPublisher?.LastError; } }
 
@@ -142,10 +142,12 @@ public sealed partial class OpcUaControllerConnection
             var remote = OpcUaMapping.Find(root, "AMRRemoteControl", epoch.Session.NamespaceUris);
             var children = await epoch.Session.BrowseAsync(remote, timeout.Token);
             NodeId Find(string name) => OpcUaMapping.Find(children, name, epoch.Session.NamespaceUris);
+            var joystickCommunication = Find("JoystickCommunication");
+            var joystickChildren = await epoch.Session.BrowseAsync(joystickCommunication, timeout.Token);
             var linear = Find("ACACommandLinearSpeed");
             var angular = Find("ACACommandAngularSpeed");
             var deadman = Find("ACADeadman");
-            var sequenceNode = Find("ACACommandSequence");
+            var sequenceNode = OpcUaMapping.Find(joystickChildren, "Heartbeat", epoch.Session.NamespaceUris, "JoystickCommunication/Heartbeat");
             var linearValue = await epoch.Session.ReadCommandValueAsync(linear, timeout.Token);
             var angularValue = await epoch.Session.ReadCommandValueAsync(angular, timeout.Token);
             var deadmanValue = await epoch.Session.ReadCommandValueAsync(deadman, timeout.Token);
@@ -156,8 +158,8 @@ public sealed partial class OpcUaControllerConnection
                 throw new InvalidDataException("OPC UA ACACommandAngularSpeed must be a good Int16.");
             if (!StatusCode.IsGood(deadmanValue.StatusCode) || !deadmanValue.WrappedValue.TryGetValue(out bool _))
                 throw new InvalidDataException("OPC UA ACADeadman must be a good Boolean.");
-            if (!StatusCode.IsGood(value.StatusCode) || !value.WrappedValue.TryGetValue(out ushort sequence))
-                throw new InvalidDataException("OPC UA ACACommandSequence must be a good UInt16.");
+            if (!StatusCode.IsGood(value.StatusCode) || !value.WrappedValue.TryGetValue(out int sequence))
+                throw new InvalidDataException("OPC UA JoystickCommunication/Heartbeat must be a good Int32.");
             var transport = new JoystickTransport(this, run, epoch, linear, angular, deadman, sequenceNode);
             var publisher = _joystickPublisherFactory(transport);
             publisher.DiagnosticsChanged += () => JoystickDiagnosticsChanged?.Invoke();
@@ -279,13 +281,13 @@ public sealed partial class OpcUaControllerConnection
         public Task WriteLinearAsync(short value, CancellationToken token) => WriteAsync(linear, Variant.From(value), token);
         public Task WriteAngularAsync(short value, CancellationToken token) => WriteAsync(angular, Variant.From(value), token);
         public Task WriteDeadmanAsync(bool value, CancellationToken token) => WriteAsync(deadman, Variant.From(value), token);
-        public async Task WriteSequenceAsync(ushort value, CancellationToken token)
+        public async Task WriteSequenceAsync(int value, CancellationToken token)
         {
             try { await WriteAsync(sequence, Variant.From(value), token); }
             catch { owner.OnLost(run, epoch); throw; }
         }
 
-        public async Task<bool> WriteSequenceIfCurrentAsync(ushort value, Func<bool> isCurrent, CancellationToken token)
+        public async Task<bool> WriteSequenceIfCurrentAsync(int value, Func<bool> isCurrent, CancellationToken token)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, run.Cancellation.Token, epoch.Cancellation.Token);
             timeout.CancelAfter(owner._settings.OpcUaConnectionTimeout);

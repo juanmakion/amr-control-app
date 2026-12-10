@@ -1,4 +1,4 @@
-﻿using KionController.Core.Connections;
+using KionController.Core.Connections;
 using KionController.Core.Protocol;
 
 namespace KionController.Core.Services;
@@ -56,7 +56,7 @@ public sealed class ControllerService : IAsyncDisposable
 
     /// <summary>Raised when the command channel diagnostics may have changed.</summary>
     public event Action? JoystickDiagnosticsChanged;
-    public ushort? JoystickCommittedSequence => (_connection as IJoystickCommandConnection)?.JoystickCommittedSequence;
+    public int? JoystickCommittedSequence => (_connection as IJoystickCommandConnection)?.JoystickCommittedSequence;
     public bool JoystickCommittedDeadman => (_connection as IJoystickCommandConnection)?.JoystickCommittedDeadman == true;
     public Exception? JoystickCommandError => (_connection as IJoystickCommandConnection)?.JoystickCommandError;
     public Task SetJoystickPageActiveAsync(bool active) =>
@@ -353,7 +353,7 @@ public sealed class ControllerService : IAsyncDisposable
                     RemoteLinearSpeed = telemetry.RemoteLinearSpeed ?? previous?.RemoteLinearSpeed,
                     RemoteAngularSpeed = telemetry.RemoteAngularSpeed ?? previous?.RemoteAngularSpeed,
                     KinematicLimits = telemetry.KinematicLimits ?? previous?.KinematicLimits,
-                    ACACommandFresh = telemetry.ACACommandFresh ?? previous?.ACACommandFresh
+                    JoystickOk = telemetry.JoystickOk ?? previous?.JoystickOk
                 };
                 if (telemetry.BatteryPercent is { } battery && telemetry.Errors is { } errors)
                 {

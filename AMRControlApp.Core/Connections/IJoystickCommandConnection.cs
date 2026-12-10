@@ -4,7 +4,7 @@ namespace KionController.Core.Connections;
 internal interface IJoystickCommandConnection
 {
     bool JoystickConnected { get; }
-    ushort? JoystickCommittedSequence { get; }
+    int? JoystickCommittedSequence { get; }
     bool JoystickCommittedDeadman { get; }
     Exception? JoystickCommandError { get; }
     event Action? JoystickDiagnosticsChanged;

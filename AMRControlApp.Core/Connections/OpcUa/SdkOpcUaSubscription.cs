@@ -11,7 +11,7 @@ internal enum OpcUaField
     RemoteDriveEnabled, SafetyOk, OperatingMode, RemoteFault,
     RemoteLinearSpeed, RemoteAngularSpeed,
     MaxLinearSpeed, MaxAngularSpeed, MaxLinearAcceleration, MaxLinearDeceleration,
-    MaxAngularAcceleration, MaxAngularDeceleration, ACACommandFresh
+    MaxAngularAcceleration, MaxAngularDeceleration, JoystickOk
 }
 
 internal interface IOpcUaSubscription : IAsyncDisposable { }

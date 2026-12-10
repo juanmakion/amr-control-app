@@ -8,12 +8,12 @@ public interface IJoystickCommandTransport
     Task WriteLinearAsync(short value, CancellationToken cancellationToken);
     Task WriteAngularAsync(short value, CancellationToken cancellationToken);
     Task WriteDeadmanAsync(bool value, CancellationToken cancellationToken);
-    Task WriteSequenceAsync(ushort value, CancellationToken cancellationToken);
+    Task WriteSequenceAsync(int value, CancellationToken cancellationToken);
 }
 
 internal interface IJoystickGuardedCommitTransport
 {
-    Task<bool> WriteSequenceIfCurrentAsync(ushort value, Func<bool> isCurrent, CancellationToken cancellationToken);
+    Task<bool> WriteSequenceIfCurrentAsync(int value, Func<bool> isCurrent, CancellationToken cancellationToken);
 }
 
 internal interface IJoystickPublisherTimer : IDisposable
@@ -40,7 +40,7 @@ public sealed class JoystickCommandPublisher : IAsyncDisposable
     private Task? _loop;
     private bool _disposed, _pageActive, _permitted, _interaction, _faulted;
     private short _linear, _angular;
-    private ushort _sequence;
+    private int _sequence;
     private bool _hasCommittedSequence, _committedDeadman, _sequenceUncertain;
     private long _generation;
     private Exception? _lastError;
@@ -62,11 +62,11 @@ public sealed class JoystickCommandPublisher : IAsyncDisposable
 
     public bool HasCommittedSequence { get { lock (_sync) return _hasCommittedSequence; } }
     public bool CommittedDeadman { get { lock (_sync) return _hasCommittedSequence && _committedDeadman; } }
-    public ushort CommittedSequence { get { lock (_sync) return _sequence; } }
+    public int CommittedSequence { get { lock (_sync) return _sequence; } }
     public (short Linear, short Angular, bool Deadman) Requested { get { lock (_sync) return (_linear, _angular, _interaction); } }
     public Exception? LastError { get { lock (_sync) return _lastError; } }
 
-    internal async Task InitializeAsync(ushort currentSequence)
+    internal async Task InitializeAsync(int currentSequence)
     {
         await _lifecycle.WaitAsync();
         try
@@ -111,7 +111,7 @@ public sealed class JoystickCommandPublisher : IAsyncDisposable
     }
 
     /// <summary>Starts a page lifecycle with a sequence obtained from the simulated transport.</summary>
-    public async Task ActivateAsync(ushort currentSequence)
+    public async Task ActivateAsync(int currentSequence)
     {
         await _lifecycle.WaitAsync();
         try
@@ -282,11 +282,11 @@ public sealed class JoystickCommandPublisher : IAsyncDisposable
         await _transport.WriteLinearAsync(linear, CancellationToken.None);
         await _transport.WriteAngularAsync(angular, CancellationToken.None);
         await _transport.WriteDeadmanAsync(deadman, CancellationToken.None);
-        ushort next;
+        int next;
         lock (_sync)
         {
             if (generation is { } current && (current != _generation || !_pageActive || !_permitted || !_interaction)) return;
-            next = unchecked((ushort)(_sequence + 1));
+            next = unchecked(_sequence + 1);
         }
         try
         {

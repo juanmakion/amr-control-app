@@ -11,7 +11,7 @@ public partial class ControllerViewModel : ObservableObject
     private double _x, _y;
     private bool _joystickInteracting;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(CanUseDiagnosticJoystick), nameof(LinkText), nameof(LinearVelocityText), nameof(LifterHeightText), nameof(PlcConnectedText), nameof(RemoteStatusText), nameof(OperatingModeText), nameof(RemoteLinearSpeedText), nameof(RemoteAngularSpeedText), nameof(KinematicLimitsText), nameof(CommandFreshText), nameof(CanRequestControl), nameof(CanReleaseControl), nameof(ControlGranted), nameof(ControlStatusText), nameof(ControlStatusColor), nameof(ControlButtonText), nameof(CanToggleControl), nameof(ProtocolText))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(CanUseDiagnosticJoystick), nameof(LinkText), nameof(LinearVelocityText), nameof(LifterHeightText), nameof(PlcConnectedText), nameof(RemoteStatusText), nameof(OperatingModeText), nameof(RemoteLinearSpeedText), nameof(RemoteAngularSpeedText), nameof(KinematicLimitsText), nameof(JoystickOkText), nameof(CanRequestControl), nameof(CanReleaseControl), nameof(ControlGranted), nameof(ControlStatusText), nameof(ControlStatusColor), nameof(ControlButtonText), nameof(CanToggleControl), nameof(ProtocolText))]
     private LinkState _linkState;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl))]
@@ -56,7 +56,7 @@ public partial class ControllerViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(PlcConnectedText))] private bool? _plcConnected;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteLinearSpeedText))] private short? _remoteLinearSpeed;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteAngularSpeedText))] private short? _remoteAngularSpeed;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CommandFreshText))] private bool? _acaCommandFresh;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(JoystickOkText))] private bool? _joystickOk;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(KinematicLimitsText), nameof(CanUseDiagnosticJoystick))] private ControllerKinematicLimits? _kinematicLimits;
     [ObservableProperty] private double _joystickLinearPercent;
     [ObservableProperty] private double _joystickAngularPercent;
@@ -69,7 +69,7 @@ public partial class ControllerViewModel : ObservableObject
     public string PlcConnectedText => PlcConnected is { } value ? (value ? "Yes" : "No") + StaleSuffix : "--";
     public string RemoteLinearSpeedText => RemoteLinearSpeed is { } value ? $"{value} mm/s{StaleSuffix}" : "--";
     public string RemoteAngularSpeedText => RemoteAngularSpeed is { } value ? $"{value} mrad/s{StaleSuffix}" : "--";
-    public string CommandFreshText => AcaCommandFresh is { } value ? YesNo(value) + StaleSuffix : "--";
+    public string JoystickOkText => JoystickOk is { } value ? YesNo(value) + StaleSuffix : "--";
     public string JoystickSequenceText => _service.JoystickCommittedSequence?.ToString() ?? "--";
     public string JoystickDeadmanText => YesNo(_service.JoystickCommittedDeadman);
     public string RequestedLinearSpeedText => RequestedLinearSpeed is { } value ? $"{value} mm/s" : "-- (PLC limit unavailable)";
@@ -77,10 +77,10 @@ public partial class ControllerViewModel : ObservableObject
     public string KinematicLimitsText => KinematicLimits is not { } limits ? "Unavailable" :
         $"Max linear speed: {FormatLimit(limits.MaxLinearSpeed, "mm/s")}\n" +
         $"Max angular speed: {FormatLimit(limits.MaxAngularSpeed, "mrad/s")}\n" +
-        $"Max linear acceleration: {FormatLimit(limits.MaxLinearAcceleration, "mm/s²")}\n" +
-        $"Max linear deceleration: {FormatLimit(limits.MaxLinearDeceleration, "mm/s²")}\n" +
-        $"Max angular acceleration: {FormatLimit(limits.MaxAngularAcceleration, "mrad/s²")}\n" +
-        $"Max angular deceleration: {FormatLimit(limits.MaxAngularDeceleration, "mrad/s²")}";
+        $"Max linear acceleration: {FormatLimit(limits.MaxLinearAcceleration, "mm/sï¿½")}\n" +
+        $"Max linear deceleration: {FormatLimit(limits.MaxLinearDeceleration, "mm/sï¿½")}\n" +
+        $"Max angular acceleration: {FormatLimit(limits.MaxAngularAcceleration, "mrad/sï¿½")}\n" +
+        $"Max angular deceleration: {FormatLimit(limits.MaxAngularDeceleration, "mrad/sï¿½")}";
     private string FormatLimit(short? value, string unit) => value is { } number ? $"{number} {unit}{StaleSuffix}" : "--";
     public bool HasConnectionError => !string.IsNullOrEmpty(ConnectionErrorText);
 
@@ -148,7 +148,7 @@ public partial class ControllerViewModel : ObservableObject
         if (t.RemoteLinearSpeed is { } linear) RemoteLinearSpeed = linear;
         if (t.RemoteAngularSpeed is { } angular) RemoteAngularSpeed = angular;
         if (t.KinematicLimits is { } limits) KinematicLimits = limits;
-        if (t.ACACommandFresh is { } fresh) AcaCommandFresh = fresh;
+        if (t.JoystickOk is { } fresh) JoystickOk = fresh;
         if (t.BatteryPercent is { } battery && t.Errors is not null)
         {
             HasTelemetry = true;

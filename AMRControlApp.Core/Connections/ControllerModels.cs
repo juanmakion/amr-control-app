@@ -40,7 +40,7 @@ public record ControllerTelemetry(double? BatteryPercent = null, ControllerError
     public short? RemoteLinearSpeed { get; init; }
     public short? RemoteAngularSpeed { get; init; }
     public ControllerKinematicLimits? KinematicLimits { get; init; }
-    public bool? ACACommandFresh { get; init; }
+    public bool? JoystickOk { get; init; }
 
     public void Deconstruct(out double? batteryPercent, out ControllerErrors? errors, out ControllerStatus? status)
     {

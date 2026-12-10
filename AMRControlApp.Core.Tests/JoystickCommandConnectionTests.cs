@@ -19,7 +19,7 @@ public class JoystickCommandConnectionTests
         public bool SupportsDriveCommands => false;
         public event Action<ControllerConnectionState>? StateChanged;
         public bool JoystickConnected => IsConnected;
-        public ushort? JoystickCommittedSequence { get; private set; }
+        public int? JoystickCommittedSequence { get; private set; }
         public bool JoystickCommittedDeadman { get; private set; }
         public Exception? JoystickCommandError => null;
         public event Action? JoystickDiagnosticsChanged;
@@ -58,7 +58,7 @@ public class JoystickCommandConnectionTests
             Calls.Add("stop");
             return Task.CompletedTask;
         }
-        public void ReportCommit(ushort sequence, bool deadman)
+        public void ReportCommit(int sequence, bool deadman)
         {
             JoystickCommittedSequence = sequence;
             JoystickCommittedDeadman = deadman;
@@ -85,7 +85,7 @@ public class JoystickCommandConnectionTests
         service.SetJoystickCommand(125, -30, true);
         Assert.Equal(((short)125, (short)-30, true), connection.LastCommand);
         connection.ReportCommit(42, true);
-        Assert.Equal((ushort)42, service.JoystickCommittedSequence);
+        Assert.Equal((int)42, service.JoystickCommittedSequence);
         Assert.True(service.JoystickCommittedDeadman);
         Assert.Equal(1, notifications);
         await service.EndJoystickInteractionAsync();

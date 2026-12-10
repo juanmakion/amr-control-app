@@ -23,7 +23,7 @@ internal sealed record OpcUaRemoteNodeSet(NodeId ControlOwner, NodeId ACAControl
     NodeId CommunicationOk, NodeId RemoteDriveEnabled, NodeId SafetyOk, NodeId OperatingMode, NodeId RemoteFault,
     NodeId RemoteLinearSpeed, NodeId RemoteAngularSpeed, NodeId MaxLinearSpeed, NodeId MaxAngularSpeed,
     NodeId MaxLinearAcceleration, NodeId MaxLinearDeceleration, NodeId MaxAngularAcceleration, NodeId MaxAngularDeceleration,
-    NodeId ACACommandFresh, NodeId CommunicationHeartbeat, NodeId ACAControlRequest);
+    NodeId JoystickOk, NodeId CommunicationHeartbeat, NodeId ACAControlRequest);
 
 internal sealed record OpcUaNodeSet(NodeId SimulationCommunicationOk, NodeId ActualLinearVelocity, NodeId LifterActualHeight,
     OpcUaRemoteNodeSet Remote)
@@ -49,7 +49,7 @@ internal sealed record OpcUaNodeSet(NodeId SimulationCommunicationOk, NodeId Act
         (OpcUaField.MaxLinearDeceleration, Remote.MaxLinearDeceleration),
         (OpcUaField.MaxAngularAcceleration, Remote.MaxAngularAcceleration),
         (OpcUaField.MaxAngularDeceleration, Remote.MaxAngularDeceleration),
-        (OpcUaField.ACACommandFresh, Remote.ACACommandFresh)
+        (OpcUaField.JoystickOk, Remote.JoystickOk)
     ];
 }
 
@@ -64,18 +64,20 @@ internal static class OpcUaMapping
         var children = await session.BrowseAsync(telemetry, token);
         var simCommunication = Find(children, "Communication", session.NamespaceUris);
         var simCommunicationChildren = await session.BrowseAsync(simCommunication, token);
-        var connected = Find(simCommunicationChildren, "Ok", session.NamespaceUris);
+        var connected = Find(simCommunicationChildren, "Ok", session.NamespaceUris, "Communication/Ok");
         var velocity = Find(children, "ActualLinearVelocity", session.NamespaceUris);
         var height = Find(children, "LifterActualHeight", session.NamespaceUris);
         var remote = Find(rootChildren, "AMRRemoteControl", session.NamespaceUris);
         var remoteChildren = await session.BrowseAsync(remote, token);
         var communication = Find(remoteChildren, "Communication", session.NamespaceUris);
         var communicationChildren = await session.BrowseAsync(communication, token);
+        var joystickCommunication = Find(remoteChildren, "JoystickCommunication", session.NamespaceUris);
+        var joystickCommunicationChildren = await session.BrowseAsync(joystickCommunication, token);
         return new(connected, velocity, height, new OpcUaRemoteNodeSet(
             Find(remoteChildren, "ControlOwner", session.NamespaceUris),
             Find(remoteChildren, "ACAControlAccepted", session.NamespaceUris),
             Find(remoteChildren, "ACAControlActive", session.NamespaceUris),
-            Find(communicationChildren, "Ok", session.NamespaceUris),
+            Find(communicationChildren, "Ok", session.NamespaceUris, "Communication/Ok"),
             Find(remoteChildren, "RemoteDriveEnabled", session.NamespaceUris),
             Find(remoteChildren, "SafetyOk", session.NamespaceUris),
             Find(remoteChildren, "OperatingMode", session.NamespaceUris),
@@ -88,20 +90,21 @@ internal static class OpcUaMapping
             Find(remoteChildren, "MaxLinearDeceleration", session.NamespaceUris),
             Find(remoteChildren, "MaxAngularAcceleration", session.NamespaceUris),
             Find(remoteChildren, "MaxAngularDeceleration", session.NamespaceUris),
-            Find(remoteChildren, "ACACommandFresh", session.NamespaceUris),
-            Find(communicationChildren, "Heartbeat", session.NamespaceUris),
+            Find(joystickCommunicationChildren, "Ok", session.NamespaceUris, "JoystickCommunication/Ok"),
+            Find(communicationChildren, "Heartbeat", session.NamespaceUris, "Communication/Heartbeat"),
             Find(remoteChildren, "ACAControlRequest", session.NamespaceUris)));
     }
 
-    internal static NodeId Find(IReadOnlyList<ReferenceDescription> children, string name, NamespaceTable namespaceUris)
+    internal static NodeId Find(IReadOnlyList<ReferenceDescription> children, string name, NamespaceTable namespaceUris, string? label = null)
     {
+        var display = label ?? name;
         var matches = children.Where(x => x.BrowseName.Name == name).ToArray();
-        if (matches.Length == 0) throw new InvalidDataException($"OPC UA required node '{name}' was not found.");
-        if (matches.Length != 1) throw new InvalidDataException($"OPC UA node '{name}' is ambiguous.");
+        if (matches.Length == 0) throw new InvalidDataException($"OPC UA required node '{display}' was not found.");
+        if (matches.Length != 1) throw new InvalidDataException($"OPC UA node '{display}' is ambiguous.");
         var expanded = matches[0].NodeId;
-        if (expanded.ServerIndex != 0) throw new InvalidDataException($"OPC UA node '{name}' is not local to the session.");
+        if (expanded.ServerIndex != 0) throw new InvalidDataException($"OPC UA node '{display}' is not local to the session.");
         var id = ExpandedNodeId.ToNodeId(expanded, namespaceUris, false);
-        if (id.IsNull) throw new InvalidDataException($"OPC UA node '{name}' cannot be resolved in the session namespace table.");
+        if (id.IsNull) throw new InvalidDataException($"OPC UA node '{display}' cannot be resolved in the session namespace table.");
         return id;
     }
 
@@ -128,7 +131,7 @@ internal static class OpcUaMapping
                 ReadInt16(values[13], "MaxLinearSpeed"), ReadInt16(values[14], "MaxAngularSpeed"),
                 ReadInt16(values[15], "MaxLinearAcceleration"), ReadInt16(values[16], "MaxLinearDeceleration"),
                 ReadInt16(values[17], "MaxAngularAcceleration"), ReadInt16(values[18], "MaxAngularDeceleration")),
-            ACACommandFresh = ReadBoolean(values[19], "ACACommandFresh")
+            JoystickOk = ReadBoolean(values[19], "JoystickCommunication/Ok")
         };
     }
 
@@ -170,8 +173,8 @@ internal static class OpcUaMapping
             return snapshot with { RemoteLinearSpeed = ReadInt16(value, field.ToString()) };
         if (field == OpcUaField.RemoteAngularSpeed)
             return snapshot with { RemoteAngularSpeed = ReadInt16(value, field.ToString()) };
-        if (field == OpcUaField.ACACommandFresh)
-            return snapshot with { ACACommandFresh = ReadBoolean(value, field.ToString()) };
+        if (field == OpcUaField.JoystickOk)
+            return snapshot with { JoystickOk = ReadBoolean(value, field.ToString()) };
         if (field is >= OpcUaField.MaxLinearSpeed and <= OpcUaField.MaxAngularDeceleration)
         {
             var number = ReadInt16(value, field.ToString());

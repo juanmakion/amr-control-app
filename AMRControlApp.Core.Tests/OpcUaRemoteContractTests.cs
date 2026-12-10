@@ -44,15 +44,15 @@ public class OpcUaRemoteContractTests
     [InlineData("MaxLinearDeceleration")]
     [InlineData("MaxAngularAcceleration")]
     [InlineData("MaxAngularDeceleration")]
-    [InlineData("ACACommandFresh")]
+    [InlineData("JoystickCommunication/Ok")]
     [InlineData("ACAControlRequest")]
     public async Task Missing_remote_node_is_descriptive_and_never_falls_back_to_telemetry(string missing)
     {
         var session = new OpcUaConnectionTests.FakeSession();
         session.Children = [.. session.Children, .. session.RemoteChildren];
-        session.RemoteChildren = session.RemoteChildren.Where(reference => reference.BrowseName.Name != missing).ToArray();
+        session.RemoteChildren = session.RemoteChildren.Where(reference => OpcUaRemoteTestData.Key(reference) != missing).ToArray();
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => OpcUaMapping.ResolveAsync(session, CancellationToken.None));
-        Assert.Contains(missing, error.Message);
+        Assert.Contains(OpcUaRemoteTestData.DisplayName(missing), error.Message);
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public class OpcUaRemoteContractTests
         Assert.Equal(Enumerable.Range(0, 17).Select(i => new NodeId($"download-{i}", index)),
             nodes.Fields.Skip(3).Select(field => field.Node));
         Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), new NodeId("node-AMRSimulation", 2),
-            new NodeId("node-SimCommunication", 2), new NodeId("node-AMRRemoteControl", 2), new NodeId("node-Communication", 2) }, session.Browsed);
+            new NodeId("node-SimCommunication", 2), new NodeId("node-AMRRemoteControl", 2), new NodeId("node-Communication", 2), new NodeId("node-JoystickCommunication", 2) }, session.Browsed);
     }
 
     [Fact]
@@ -101,14 +101,14 @@ public class OpcUaRemoteContractTests
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session));
         await connection.ConnectAsync();
         var initial = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
-        Assert.False(initial.ACACommandFresh);
-        session.Change(OpcUaField.ACACommandFresh, new DataValue(Variant.From(true)));
+        Assert.False(initial.JoystickOk);
+        session.Change(OpcUaField.JoystickOk, new DataValue(Variant.From(true)));
         var fresh = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
-        Assert.True(fresh.ACACommandFresh);
-        session.Change(OpcUaField.ACACommandFresh, new DataValue(Variant.From(false)).WithStatus(StatusCodes.Bad));
+        Assert.True(fresh.JoystickOk);
+        session.Change(OpcUaField.JoystickOk, new DataValue(Variant.From(false)).WithStatus(StatusCodes.Bad));
         session.Change(OpcUaField.RemoteLinearSpeed, new DataValue(Variant.From((short)111)));
         var retained = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
-        Assert.True(retained.ACACommandFresh);
+        Assert.True(retained.JoystickOk);
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public class OpcUaRemoteContractTests
     [InlineData(16, "MaxLinearDeceleration")]
     [InlineData(17, "MaxAngularAcceleration")]
     [InlineData(18, "MaxAngularDeceleration")]
-    [InlineData(19, "ACACommandFresh")]
+    [InlineData(19, "JoystickCommunication/Ok")]
     public async Task Invalid_remote_type_prevents_connected_and_names_the_node(int index, string name)
     {
         var session = new OpcUaConnectionTests.FakeSession();
@@ -233,10 +233,17 @@ public class OpcUaRemoteContractTests
 internal static class OpcUaRemoteTestData
 {
     internal static bool IsCommunication(string name) => name is "Ok" or "Heartbeat";
+    internal static bool IsJoystick(string name) => name == "JoystickHeartbeat" || name.StartsWith("JoystickCommunication/");
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ReferenceDescription, string> Keys = new();
+    internal static ReferenceDescription Tag(ReferenceDescription reference, string key) { if (IsJoystick(key)) Keys.Add(reference, key); return reference; }
+    internal static bool IsJoystickReference(ReferenceDescription reference) => Keys.TryGetValue(reference, out _);
+    internal static string Key(ReferenceDescription reference) => Keys.TryGetValue(reference, out var key) ? key : reference.BrowseName.Name;
+    internal static string DisplayName(string key) => key == "JoystickHeartbeat" ? "JoystickCommunication/Heartbeat" : key;
+    internal static string BrowseName(string name) => name == "JoystickHeartbeat" ? "Heartbeat" : name.StartsWith("JoystickCommunication/") ? name["JoystickCommunication/".Length..] : name;
     internal static readonly string[] Names = ["ControlOwner", "ACAControlAccepted", "ACAControlActive",
         "Ok", "RemoteDriveEnabled", "SafetyOk", "OperatingMode", "RemoteFault",
         "RemoteLinearSpeed", "RemoteAngularSpeed", "MaxLinearSpeed", "MaxAngularSpeed",
-        "MaxLinearAcceleration", "MaxLinearDeceleration", "MaxAngularAcceleration", "MaxAngularDeceleration", "ACACommandFresh"];
+        "MaxLinearAcceleration", "MaxLinearDeceleration", "MaxAngularAcceleration", "MaxAngularDeceleration", "JoystickCommunication/Ok"];
     internal static readonly ControllerRemoteControlState State = new(1, true, false, true, false, true, 3, false);
     internal static readonly ControllerKinematicLimits Limits = new(2000, 1000, 1000, 1000, 500, 500);
 
