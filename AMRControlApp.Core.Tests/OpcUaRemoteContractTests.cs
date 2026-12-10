@@ -172,6 +172,17 @@ public class OpcUaRemoteContractTests
     }
 
     [Fact]
+    public async Task Missing_limits_container_lists_every_place_searched()
+    {
+        var session = new OpcUaConnectionTests.FakeSession();
+        session.Children = [.. session.Children, .. session.RemoteChildren];
+        session.RemoteSystemChildren = session.RemoteSystemChildren.Where(x => x.BrowseName.Name != "Config").ToArray();
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => OpcUaMapping.ResolveAsync(session, CancellationToken.None));
+        Assert.Contains("AMRSystemRemote/Config/KinematicsLimits/MaxLinearSpeed", error.Message);
+        Assert.Contains("AMRRemoteControl/KinematicsLimits", error.Message);
+    }
+
+    [Fact]
     public void Limits_accept_dint_in_int16_range_and_reject_out_of_range_or_float()
     {
         var values = new DataValue[] { new(Variant.From(true)), new(Variant.From(1f)), new(Variant.From(2f)) }

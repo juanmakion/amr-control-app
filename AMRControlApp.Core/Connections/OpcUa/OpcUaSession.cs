@@ -94,10 +94,8 @@ internal static class OpcUaMapping
         var remoteSystemChildren = await session.BrowseAsync(remoteSystem, token);
         var remoteStatus = Find(remoteSystemChildren, "Status", session.NamespaceUris, "AMRSystemRemote/Status");
         var operationMode = Find(await session.BrowseAsync(remoteStatus, token), "OperationMode", session.NamespaceUris, "AMRSystemRemote/Status/OperationMode");
-        var limits = Find(remoteSystemChildren, "Config", session.NamespaceUris, "AMRSystemRemote/Config");
-        var limitsGroup = Find(await session.BrowseAsync(limits, token), "KinematicsLimits", session.NamespaceUris, "AMRSystemRemote/Config/KinematicsLimits");
-        var limitChildren = await session.BrowseAsync(limitsGroup, token);
-        NodeId Limit(string name) => Find(limitChildren, name, session.NamespaceUris, $"AMRSystemRemote/Config/KinematicsLimits/{name}");
+        var (limitChildren, limitsPath) = await FindLimitsAsync(session, remoteChildren, remoteSystemChildren, token);
+        NodeId Limit(string name) => Find(limitChildren, name, session.NamespaceUris, $"{limitsPath}/{name}");
         var communication = Find(remoteChildren, "Communication", session.NamespaceUris);
         var communicationChildren = await session.BrowseAsync(communication, token);
         var joystickCommunication = Find(remoteChildren, "JoystickCommunication", session.NamespaceUris);
@@ -125,6 +123,37 @@ internal static class OpcUaMapping
             await ResolveOptionalAsync(session, remoteSystemChildren, simAngular, token));
     }
 
+    // The PLC has moved the kinematic limits between interfaces; the first container holding any Max* node wins.
+    private static async Task<(IReadOnlyList<ReferenceDescription> Children, string Path)> FindLimitsAsync(IOpcUaSession session,
+        IReadOnlyList<ReferenceDescription> remoteChildren, IReadOnlyList<ReferenceDescription> remoteSystemChildren, CancellationToken token)
+    {
+        (IReadOnlyList<ReferenceDescription> Start, string Prefix, string[] Steps)[] candidates =
+        [
+            (remoteSystemChildren, "AMRSystemRemote", ["Config", "KinematicsLimits"]),
+            (remoteSystemChildren, "AMRSystemRemote", ["KinematicsLimits"]),
+            (remoteChildren, "AMRRemoteControl", ["Config", "KinematicsLimits"]),
+            (remoteChildren, "AMRRemoteControl", ["KinematicsLimits"]),
+            (remoteChildren, "AMRRemoteControl", []),
+        ];
+        var tried = new List<string>();
+        foreach (var (start, prefix, steps) in candidates)
+        {
+            var current = start;
+            var path = prefix;
+            var ok = true;
+            foreach (var step in steps)
+            {
+                path += "/" + step;
+                if (TryFind(current, step, session.NamespaceUris) is not { } next) { ok = false; break; }
+                current = await session.BrowseAsync(next, token);
+            }
+            if (!ok) { tried.Add(path); continue; }
+            if (current.Any(x => x.BrowseName.Name == "MaxLinearSpeed" || x.BrowseName.Name == "MaxAngularSpeed")) return (current, path);
+            tried.Add(path);
+        }
+        throw new InvalidDataException(
+            $"OPC UA required node 'AMRSystemRemote/Config/KinematicsLimits/MaxLinearSpeed' was not found (kinematic limits searched in: {string.Join(", ", tried)}).");
+    }
     private static async Task<OpcUaOptionalNodes?> ResolveOptionalAsync(IOpcUaSession session,
         IReadOnlyList<ReferenceDescription> remoteSystemChildren, NodeId? simAngular, CancellationToken token)
     {
