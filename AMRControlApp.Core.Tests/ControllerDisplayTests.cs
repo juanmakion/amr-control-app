@@ -33,7 +33,10 @@ public class ControllerDisplayTests
         Assert.Equal(expected, ControllerDisplay.Brand(code));
 
     [Theory]
+    [InlineData(0, "Mode: OperationModeNotInitialized")]
+    [InlineData(1, "Mode: Auto")]
     [InlineData(2, "Mode: Maintenance")]
+    [InlineData(3, "Mode: MBFree")]
     [InlineData(99, "Mode: Unknown")]
     [InlineData(null, "Mode: --")]
     public void Mode_has_no_numeric_prefix(int? mode, string expected) =>

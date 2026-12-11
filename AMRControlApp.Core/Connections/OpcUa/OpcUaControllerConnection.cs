@@ -53,6 +53,7 @@ public sealed partial class OpcUaControllerConnection : IControllerConnection, I
         internal bool JoystickInitializing;
         internal JoystickCommandPublisher? JoystickPublisher;
         internal Task JoystickPendingStops = Task.CompletedTask;
+        internal bool JoystickEnableAfterStopPending;
     }
 
     private readonly ConnectionSettings _settings;

@@ -89,7 +89,18 @@ public record ControllerTelemetry(double? BatteryPercent = null, ControllerError
 }
 
 public sealed record ControllerRemoteControlState(byte ControlOwner, bool ACAControlAccepted, bool ACAControlActive,
-    bool CommunicationOk, bool RemoteDriveEnabled, bool SafetyOk, byte OperatingMode, bool RemoteFault);
+    bool CommunicationOk, bool RemoteDriveEnabled, bool SafetyOk, byte OperatingMode, bool RemoteFault)
+{
+    public bool IsMaintenance => OperatingMode == (byte)ControllerOperatingMode.Maintenance;
+}
+
+public enum ControllerOperatingMode : byte
+{
+    OperationModeNotInitialized = 0,
+    Auto = 1,
+    Maintenance = 2,
+    MBFree = 3
+}
 
 /// <summary>PLC limits in mm/s and mrad/s (accelerations in mm/s2 and mrad/s2), not 0.1 mrad/s.</summary>
 public sealed record ControllerKinematicLimits(short? MaxLinearSpeed = null, short? MaxAngularSpeed = null,

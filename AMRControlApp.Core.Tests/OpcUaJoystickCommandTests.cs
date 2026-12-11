@@ -43,11 +43,13 @@ public class OpcUaJoystickCommandTests
         public IControllerConnection Create(ConnectionSettings settings) => connection;
     }
 
-    private static OpcUaConnectionTests.FakeSession Session()
+    private static OpcUaConnectionTests.FakeSession Session(byte mode = (byte)ControllerOperatingMode.Maintenance)
     {
         var session = new OpcUaConnectionTests.FakeSession();
         session.InitialValues = [.. session.InitialValues.Take(3), .. OpcUaRemoteTestData.Values(
-            OpcUaRemoteTestData.State with { ACAControlActive = true, RemoteDriveEnabled = true })];
+            OpcUaRemoteTestData.State with { ACAControlActive = true, RemoteDriveEnabled = true, OperatingMode = mode })];
+        session.InitialOptionalValues[OpcUaField.RemoteHasLinearSpeedSetpoint] = new DataValue(Variant.From(true));
+        session.InitialOptionalValues[OpcUaField.RemoteHasAngularSpeedSetpoint] = new DataValue(Variant.From(true));
         return session;
     }
 
@@ -439,6 +441,123 @@ public class OpcUaJoystickCommandTests
         timer.Tick();
         await WaitUntilAsync(() => service.JoystickCommittedDeadman);
     }
+
+    [Theory]
+    [InlineData((byte)ControllerOperatingMode.OperationModeNotInitialized)]
+    [InlineData((byte)ControllerOperatingMode.Auto)]
+    [InlineData((byte)ControllerOperatingMode.MBFree)]
+    public async Task Non_maintenance_mode_rejects_motion_even_if_plc_permission_is_true(byte mode)
+    {
+        var session = Session(mode);
+        var heartbeat = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.OnHeartbeat = (_, _, _) => { heartbeat.TrySetResult(); return Task.CompletedTask; };
+        var timer = new Timer();
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session),
+            joystickPublisherFactory: transport => new JoystickCommandPublisher(transport, () => timer));
+
+        await connection.ConnectAsync();
+        var initial = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal(mode, initial.RemoteControl!.OperatingMode);
+        Assert.True(initial.RemoteControl.RemoteDriveEnabled);
+        await heartbeat.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await connection.SetJoystickPageActiveAsync(true);
+        await connection.RequestControlAsync();
+
+        Assert.Throws<InvalidOperationException>(() => connection.SetJoystickCommand(250, -500, true));
+        Assert.All(session.CommandWrites, write =>
+        {
+            if (write.Name == "SetpointLinearSpeed" || write.Name == "SetpointAngularSpeed")
+                Assert.Equal(0, write.Value);
+            if (write.Name == "ACADeadman") Assert.Equal(false, write.Value);
+        });
+    }
+
+    [Fact]
+    public async Task Leaving_maintenance_publishes_safe_stop_and_return_requires_a_new_interaction_while_telemetry_continues()
+    {
+        var session = Session();
+        session.InitialOptionalValues[OpcUaField.RemoteActualLinearSpeed] = new DataValue(Variant.From(250));
+        var heartbeat = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.OnHeartbeat = (_, _, _) => { heartbeat.TrySetResult(); return Task.CompletedTask; };
+        var timer = new Timer();
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session),
+            joystickPublisherFactory: transport => new JoystickCommandPublisher(transport, () => timer));
+        await connection.ConnectAsync();
+        var initial = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal((byte)ControllerOperatingMode.Maintenance, initial.RemoteControl!.OperatingMode);
+        Assert.Equal(250f, initial.RemoteActualLinearSpeed);
+        await heartbeat.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await connection.SetJoystickPageActiveAsync(true);
+        await connection.RequestControlAsync();
+        connection.SetJoystickCommand(125, -250, true);
+        timer.Tick();
+        await WaitUntilAsync(() => connection.JoystickCommittedDeadman);
+
+        session.Change(OpcUaField.OperatingMode, new DataValue(Variant.From((byte)ControllerOperatingMode.Auto)));
+        var auto = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal((byte)ControllerOperatingMode.Auto, auto.RemoteControl!.OperatingMode);
+        Assert.True(auto.RemoteControl.RemoteDriveEnabled);
+        Assert.Equal(250f, auto.RemoteActualLinearSpeed);
+        await WaitUntilAsync(() => !connection.JoystickCommittedDeadman);
+        session.Change(OpcUaField.RemoteHasLinearSpeedSetpoint, new DataValue(Variant.From(false)));
+        session.Change(OpcUaField.RemoteHasAngularSpeedSetpoint, new DataValue(Variant.From(false)));
+
+        var stop = session.CommandWrites.TakeLast(6).ToArray();
+        Assert.Equal(new[] { "SetpointLinearSpeed", "HasLinearSpeed", "SetpointAngularSpeed", "HasAngularSpeed", "ACADeadman", "JoystickHeartbeat" },
+            stop.Select(write => write.Name));
+        Assert.Equal(new object[] { 0, true, 0, true, false, stop[^1].Value }, stop.Select(write => write.Value));
+        Assert.Throws<InvalidOperationException>(() => connection.SetJoystickCommand(125, -250, true));
+
+        session.Change(OpcUaField.RemoteActualLinearSpeed, new DataValue(Variant.From(300)));
+        session.Change(OpcUaField.OperatingMode, new DataValue(Variant.From((byte)ControllerOperatingMode.Maintenance)));
+        session.Change(OpcUaField.RemoteHasLinearSpeedSetpoint, new DataValue(Variant.From(true)));
+        session.Change(OpcUaField.RemoteHasAngularSpeedSetpoint, new DataValue(Variant.From(true)));
+        var maintenance = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal((byte)ControllerOperatingMode.Maintenance, maintenance.RemoteControl!.OperatingMode);
+        Assert.Equal(300f, maintenance.RemoteActualLinearSpeed);
+        Assert.False(connection.JoystickCommittedDeadman);
+        Assert.Throws<InvalidOperationException>(() => connection.SetJoystickCommand(125, -250, false));
+
+        connection.SetJoystickCommand(125, -250, true);
+        timer.Tick();
+        await WaitUntilAsync(() => connection.JoystickCommittedDeadman);
+    }
+
+    [Fact]
+    public async Task Remote_effective_setpoint_validity_blocks_commands_until_plc_rearms_even_when_drive_enabled_stays_true()
+    {
+        var session = Session();
+        var heartbeat = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.OnHeartbeat = (_, _, _) => { heartbeat.TrySetResult(); return Task.CompletedTask; };
+        var timer = new Timer();
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session),
+            joystickPublisherFactory: transport => new JoystickCommandPublisher(transport, () => timer));
+        await connection.ConnectAsync();
+        await connection.ReceiveAsync();
+        await heartbeat.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await connection.SetJoystickPageActiveAsync(true);
+        await connection.RequestControlAsync();
+        connection.SetJoystickCommand(100, 100, true);
+        timer.Tick();
+        await WaitUntilAsync(() => connection.JoystickCommittedDeadman);
+
+        session.Change(OpcUaField.RemoteHasLinearSpeedSetpoint, new DataValue(Variant.From(false)));
+        var blocked = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.True(blocked.RemoteControl!.RemoteDriveEnabled);
+        Assert.False(blocked.RemoteHasLinearSpeedSetpoint);
+        await WaitUntilAsync(() => !connection.JoystickCommittedDeadman);
+        Assert.Throws<InvalidOperationException>(() => connection.SetJoystickCommand(100, 100, false));
+
+        session.Change(OpcUaField.RemoteHasLinearSpeedSetpoint, new DataValue(Variant.From(true)));
+        var rearmed = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.True(rearmed.RemoteControl!.RemoteDriveEnabled);
+        Assert.True(rearmed.RemoteHasLinearSpeedSetpoint);
+        Assert.False(connection.JoystickCommittedDeadman);
+        Assert.Throws<InvalidOperationException>(() => connection.SetJoystickCommand(100, 100, false));
+        connection.SetJoystickCommand(100, 100, true);
+        timer.Tick();
+        await WaitUntilAsync(() => connection.JoystickCommittedDeadman);
+    }
     [Fact]
     public async Task Reconnection_never_restores_page_ownership_or_old_drag()
     {
@@ -474,7 +593,7 @@ public class OpcUaJoystickCommandTests
         var session = Session();
         session.InitialValues = [.. session.InitialValues.Take(3), .. OpcUaRemoteTestData.Values(
             OpcUaRemoteTestData.State with { ControlOwner = 0, ACAControlAccepted = false, ACAControlActive = false,
-                RemoteDriveEnabled = true, SafetyOk = false, RemoteFault = true })];
+                RemoteDriveEnabled = true, SafetyOk = false, RemoteFault = true, OperatingMode = (byte)ControllerOperatingMode.Maintenance })];
         var heartbeat = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         session.OnHeartbeat = (_, _, _) => { heartbeat.TrySetResult(); return Task.CompletedTask; };
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session));

@@ -30,7 +30,9 @@ public partial class ControllerViewModel : ObservableObject
     public string ProtocolText => IsOpcUa ? "OPC UA" : "TCP";
     public bool CanControl => _service.SupportsDriveCommands && LinkState == LinkState.Connected && !EStopActive;
     public bool CanUseDiagnosticJoystick => IsOpcUa && LinkState == LinkState.Connected &&
-        ((RemoteStatus?.RemoteDriveEnabled == true && KinematicLimits?.MaxLinearSpeed is >= 0 && KinematicLimits?.MaxAngularSpeed is >= 0));
+        (RemoteStatus is { IsMaintenance: true, RemoteDriveEnabled: true } &&
+         RemoteHasLinearSpeedSetpoint == true && RemoteHasAngularSpeedSetpoint == true &&
+         KinematicLimits?.MaxLinearSpeed is >= 0 && KinematicLimits?.MaxAngularSpeed is >= 0);
     [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteStatusText), nameof(OperatingModeText), nameof(CanRequestControl), nameof(CanUseDiagnosticJoystick), nameof(ControlGranted), nameof(ControlStatusText), nameof(ControlStatusColor), nameof(ControlButtonText), nameof(CanToggleControl))]
     private ControllerRemoteControlState? _remoteStatus;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRequestControl), nameof(CanReleaseControl), nameof(CanToggleControl))]
@@ -48,7 +50,7 @@ public partial class ControllerViewModel : ObservableObject
     public string OperatingModeText => ControllerDisplay.Mode(RemoteStatus?.OperatingMode) + StaleSuffix;
     public string IpAddressText => string.IsNullOrWhiteSpace(_service.ActiveAddress) ? "--" : _service.ActiveAddress;
     public string RemoteStatusText => RemoteStatus is not { } status ? "PLC ownership status unavailable" :
-        $"PLC ownership status{StaleSuffix}\nControlOwner: {status.ControlOwner}\nACAControlAccepted: {YesNo(status.ACAControlAccepted)}\nACAControlActive: {YesNo(status.ACAControlActive)}\nCommunicationOk: {YesNo(status.CommunicationOk)}\nRemoteDriveEnabled: {YesNo(status.RemoteDriveEnabled)}\nSafetyOk: {YesNo(status.SafetyOk)}\nOperatingMode: {status.OperatingMode}\nRemoteFault: {YesNo(status.RemoteFault)}";
+        $"PLC ownership status{StaleSuffix}\nControlOwner: {status.ControlOwner}\nACAControlAccepted: {YesNo(status.ACAControlAccepted)}\nACAControlActive: {YesNo(status.ACAControlActive)}\nCommunicationOk: {YesNo(status.CommunicationOk)}\nRemoteDriveEnabled: {YesNo(status.RemoteDriveEnabled)}\nSafetyOk: {YesNo(status.SafetyOk)}\n{ControllerDisplay.Mode(status.OperatingMode)}\nRemoteFault: {YesNo(status.RemoteFault)}";
     private static string YesNo(bool value) => value ? "Yes" : "No";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(LinearVelocityText))] private float? _actualLinearVelocity;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(AngularVelocityText))] private float? _actualAngularVelocity;
@@ -60,8 +62,8 @@ public partial class ControllerViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedAngularSpeedText))] private int? _remoteAngularSpeedSetpoint;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedXSpeedText))] private int? _remoteXSpeedSetpoint;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedYSpeedText))] private int? _remoteYSpeedSetpoint;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedLinearSpeedText))] private bool? _remoteHasLinearSpeedSetpoint;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedAngularSpeedText))] private bool? _remoteHasAngularSpeedSetpoint;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedLinearSpeedText), nameof(CanUseDiagnosticJoystick))] private bool? _remoteHasLinearSpeedSetpoint;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedAngularSpeedText), nameof(CanUseDiagnosticJoystick))] private bool? _remoteHasAngularSpeedSetpoint;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedXSpeedText))] private bool? _remoteHasXSpeedSetpoint;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedYSpeedText))] private bool? _remoteHasYSpeedSetpoint;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(BrandText))] private short? _brandCode;
@@ -158,6 +160,21 @@ public partial class ControllerViewModel : ObservableObject
     }
 
     private void OnIdentity(ControllerIdentity id) => MainThread.BeginInvokeOnMainThread(() => Plate = id.Plate);
+
+    partial void OnRemoteStatusChanged(ControllerRemoteControlState? value)
+    {
+        if (!CanUseDiagnosticJoystick) ResetJoystick();
+    }
+
+    partial void OnRemoteHasLinearSpeedSetpointChanged(bool? value)
+    {
+        if (!CanUseDiagnosticJoystick) ResetJoystick();
+    }
+
+    partial void OnRemoteHasAngularSpeedSetpointChanged(bool? value)
+    {
+        if (!CanUseDiagnosticJoystick) ResetJoystick();
+    }
 
     private void OnTelemetry(ControllerTelemetry t) => MainThread.BeginInvokeOnMainThread(() => ApplyTelemetry(t));
 

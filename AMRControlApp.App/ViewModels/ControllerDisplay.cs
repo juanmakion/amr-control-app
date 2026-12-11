@@ -1,4 +1,5 @@
 using System.Globalization;
+using KionController.Core.Connections;
 
 namespace KionController.App.ViewModels;
 
@@ -20,10 +21,10 @@ internal static class ControllerDisplay
 
     public static string Mode(int? mode) => mode is null ? "Mode: --" : $"Mode: {mode switch
     {
-        0 => "None",
-        1 => "Auto",
-        2 => "Maintenance",
-        3 => "MBR",
+        (int)ControllerOperatingMode.OperationModeNotInitialized => nameof(ControllerOperatingMode.OperationModeNotInitialized),
+        (int)ControllerOperatingMode.Auto => nameof(ControllerOperatingMode.Auto),
+        (int)ControllerOperatingMode.Maintenance => nameof(ControllerOperatingMode.Maintenance),
+        (int)ControllerOperatingMode.MBFree => nameof(ControllerOperatingMode.MBFree),
         _ => "Unknown"
     }}";
 }

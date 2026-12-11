@@ -136,6 +136,24 @@ public class OpcUaRemoteContractTests
         await Assert.ThrowsAsync<NotSupportedException>(() => connection.SendCommandAsync(default));
     }
 
+    [Fact]
+    public async Task Bad_effective_setpoint_validity_sample_fails_closed_instead_of_retaining_stale_ready_state()
+    {
+        var session = new OpcUaConnectionTests.FakeSession();
+        session.InitialOptionalValues[OpcUaField.RemoteHasLinearSpeedSetpoint] = new DataValue(Variant.From(true));
+        session.InitialOptionalValues[OpcUaField.RemoteHasAngularSpeedSetpoint] = new DataValue(Variant.From(true));
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session));
+        await connection.ConnectAsync();
+        var initial = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.True(initial.RemoteHasLinearSpeedSetpoint);
+
+        session.Change(OpcUaField.RemoteHasLinearSpeedSetpoint,
+            new DataValue(Variant.From(true)).WithStatus(StatusCodes.Bad));
+        var invalid = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.False(invalid.RemoteHasLinearSpeedSetpoint);
+        Assert.True(invalid.RemoteHasAngularSpeedSetpoint);
+    }
+
     [Theory]
     [InlineData(3, "ControlOwner")]
     [InlineData(4, "ACAControlAccepted")]

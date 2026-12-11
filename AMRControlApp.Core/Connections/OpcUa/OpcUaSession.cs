@@ -265,10 +265,10 @@ internal static class OpcUaMapping
         return telemetry;
     }
 
-    // Optional nodes never fail the connection: bad status or unexpected type is ignored.
+    // Optional nodes never fail the connection; invalid effective-setpoint flags fail closed.
     private static ControllerTelemetry ApplyOptional(ControllerTelemetry snapshot, OpcUaField field, DataValue value)
     {
-        if (!StatusCode.IsGood(value.StatusCode)) return snapshot;
+        if (!StatusCode.IsGood(value.StatusCode)) return IsSetpointValidityField(field) ? SetSetpointValidity(snapshot, field, false) : snapshot;
         try
         {
             return field switch
@@ -293,8 +293,16 @@ internal static class OpcUaMapping
                 _ => snapshot
             };
         }
-        catch (InvalidDataException) { return snapshot; }
+        catch (InvalidDataException) { return IsSetpointValidityField(field) ? SetSetpointValidity(snapshot, field, false) : snapshot; }
     }
+
+    private static bool IsSetpointValidityField(OpcUaField field) =>
+        field is OpcUaField.RemoteHasLinearSpeedSetpoint or OpcUaField.RemoteHasAngularSpeedSetpoint;
+
+    private static ControllerTelemetry SetSetpointValidity(ControllerTelemetry snapshot, OpcUaField field, bool value) =>
+        field == OpcUaField.RemoteHasLinearSpeedSetpoint
+            ? snapshot with { RemoteHasLinearSpeedSetpoint = value }
+            : snapshot with { RemoteHasAngularSpeedSetpoint = value };
 
     private static string Describe(DataValue value) => value.WrappedValue.TypeInfo is { } info ? $"{info.BuiltInType}{(info.ValueRank >= 0 ? "[]" : "")}" : "Null";
 

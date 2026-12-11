@@ -18,15 +18,53 @@ public sealed partial class OpcUaControllerConnection
     public bool JoystickCommittedDeadman { get { lock (_sync) return _lastJoystickPublisher?.CommittedDeadman == true; } }
     public Exception? JoystickCommandError { get { lock (_sync) return _joystickSetupError ?? _lastJoystickPublisher?.LastError; } }
 
-    private static bool Permitted(ControllerRemoteControlState? state) => state?.RemoteDriveEnabled == true;
+    private static bool Permitted(ControllerTelemetry? telemetry) =>
+        telemetry?.RemoteControl is { IsMaintenance: true, RemoteDriveEnabled: true } &&
+        telemetry.RemoteHasLinearSpeedSetpoint == true && telemetry.RemoteHasAngularSpeedSetpoint == true;
 
     private void UpdateJoystickPermissionLocked(Epoch epoch)
     {
-        var permitted = epoch.JoystickOwnershipRequested && _run is { } run &&
-            IsCurrentLocked(run, epoch) && _state == ControllerConnectionState.Connected && Permitted(epoch.Snapshot?.RemoteControl);
+        var run = _run;
+        var permitted = epoch.JoystickOwnershipRequested && run is not null &&
+            IsCurrentLocked(run, epoch) && _state == ControllerConnectionState.Connected && Permitted(epoch.Snapshot);
         if (!permitted) epoch.JoystickNeedsNewInteraction = true;
-        if (epoch.JoystickPublisher is { } publisher)
-            TrackJoystickPermissionLocked(epoch, publisher.SetPermissionAsync(permitted), permitted);
+        if (epoch.JoystickPublisher is not { } publisher) return;
+
+        if (!permitted)
+        {
+            TrackJoystickPermissionLocked(epoch, publisher.SetPermissionAsync(false), false);
+            return;
+        }
+
+        var stops = epoch.JoystickPendingStops;
+        if (epoch.JoystickEnableAfterStopPending) return;
+        if (stops.IsCompleted && !stops.IsCompletedSuccessfully) return;
+        if (stops.IsCompletedSuccessfully)
+        {
+            TrackJoystickPermissionLocked(epoch, publisher.SetPermissionAsync(true), true);
+            return;
+        }
+
+        epoch.JoystickEnableAfterStopPending = true;
+        ObserveJoystickStop(EnableJoystickAfterStopsAsync(run!, epoch, publisher, stops));
+    }
+
+    private async Task EnableJoystickAfterStopsAsync(Run run, Epoch epoch, JoystickCommandPublisher publisher, Task stops)
+    {
+        try
+        {
+            await stops;
+        }
+        catch (Exception ex) { Trace.TraceWarning("Joystick safe-stop failed; permission remains disabled ({0}).", ex.GetType().Name); }
+        finally
+        {
+            lock (_sync)
+            {
+                epoch.JoystickEnableAfterStopPending = false;
+                if (IsCurrentLocked(run, epoch) && ReferenceEquals(epoch.JoystickPublisher, publisher))
+                    UpdateJoystickPermissionLocked(epoch);
+            }
+        }
     }
 
     private void InvalidateJoystickLocked(Epoch epoch)
@@ -214,7 +252,7 @@ public sealed partial class OpcUaControllerConnection
             var run = _run;
             var epoch = run?.Epoch;
             if (run is null || epoch is null || !IsCurrentLocked(run, epoch) ||
-                _state != ControllerConnectionState.Connected || !epoch.JoystickReady || !epoch.JoystickOwnershipRequested || !Permitted(epoch.Snapshot?.RemoteControl))
+                _state != ControllerConnectionState.Connected || !epoch.JoystickReady || !epoch.JoystickOwnershipRequested || !Permitted(epoch.Snapshot))
                 throw new InvalidOperationException("Joystick command is not authorized.");
             var publisher = epoch.JoystickPublisher ?? throw new InvalidOperationException("Joystick page is not active.");
             if (epoch.JoystickNeedsNewInteraction && !isNewInteraction)
