@@ -96,6 +96,41 @@ public class OpcUaRemoteContractTests
     }
 
     [Fact]
+    public async Task Metadata_changes_are_applied_without_control_and_invalid_values_are_cleared()
+    {
+        var session = new OpcUaConnectionTests.FakeSession();
+        session.InitialOptionalValues[OpcUaField.BrandCode] = new DataValue(Variant.From((short)1));
+        session.InitialOptionalValues[OpcUaField.Model] = new DataValue(Variant.From("old"));
+        session.InitialOptionalValues[OpcUaField.SerialNumber] = new DataValue(Variant.From("old-serial"));
+        session.InitialOptionalValues[OpcUaField.BatterySoc] = new DataValue(Variant.From((short)80));
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session));
+        await connection.ConnectAsync();
+        var initial = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.False(initial.RemoteControl!.ACAControlActive);
+
+        session.Change(OpcUaField.BrandCode, new DataValue(Variant.From((short)2)));
+        session.Change(OpcUaField.Model, new DataValue(Variant.From("new")));
+        session.Change(OpcUaField.SerialNumber, new DataValue(Variant.From("new-serial")));
+        session.Change(OpcUaField.BatterySoc, new DataValue(Variant.From((short)45)));
+        var changed = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Equal(((short)2, "new", "new-serial", 45d),
+            (changed.BrandCode, changed.Model, changed.SerialNumber, changed.BatteryPercent));
+
+        session.Change(OpcUaField.BrandCode, new DataValue(Variant.From((short)2)).WithStatus(StatusCodes.Bad));
+        session.Change(OpcUaField.Model, new DataValue(Variant.From(42)));
+        session.Change(OpcUaField.SerialNumber, new DataValue(Variant.From("invalid")).WithStatus(StatusCodes.Bad));
+        session.Change(OpcUaField.BatterySoc, new DataValue(Variant.From((short)101)));
+        var invalid = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.Null(invalid.BrandCode);
+        Assert.Null(invalid.Model);
+        Assert.Null(invalid.SerialNumber);
+        Assert.Null(invalid.BatteryPercent);
+
+        session.Change(OpcUaField.Model, new DataValue(Variant.From("restored")));
+        Assert.Equal("restored", Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync()).Model);
+    }
+
+    [Fact]
     public async Task Command_freshness_snapshot_and_notifications_are_plc_feedback()
     {
         var session = new OpcUaConnectionTests.FakeSession();

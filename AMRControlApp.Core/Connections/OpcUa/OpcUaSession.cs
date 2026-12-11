@@ -268,7 +268,7 @@ internal static class OpcUaMapping
     // Optional nodes never fail the connection; invalid effective-setpoint flags fail closed.
     private static ControllerTelemetry ApplyOptional(ControllerTelemetry snapshot, OpcUaField field, DataValue value)
     {
-        if (!StatusCode.IsGood(value.StatusCode)) return IsSetpointValidityField(field) ? SetSetpointValidity(snapshot, field, false) : snapshot;
+        if (!StatusCode.IsGood(value.StatusCode)) return InvalidOptionalValue(snapshot, field);
         try
         {
             return field switch
@@ -293,7 +293,24 @@ internal static class OpcUaMapping
                 _ => snapshot
             };
         }
-        catch (InvalidDataException) { return IsSetpointValidityField(field) ? SetSetpointValidity(snapshot, field, false) : snapshot; }
+        catch (InvalidDataException) { return InvalidOptionalValue(snapshot, field); }
+    }
+
+    private static ControllerTelemetry InvalidOptionalValue(ControllerTelemetry snapshot, OpcUaField field)
+    {
+        if (IsSetpointValidityField(field)) return SetSetpointValidity(snapshot, field, false);
+        if (field is OpcUaField.BrandCode or OpcUaField.Model or OpcUaField.SerialNumber or OpcUaField.BatterySoc)
+        {
+            System.Diagnostics.Trace.TraceWarning("OPC UA metadata '{0}' is unavailable or invalid.", field);
+            return field switch
+            {
+                OpcUaField.BrandCode => snapshot with { BrandCode = null },
+                OpcUaField.Model => snapshot with { Model = null },
+                OpcUaField.SerialNumber => snapshot with { SerialNumber = null },
+                _ => snapshot with { BatteryPercent = null }
+            };
+        }
+        return snapshot;
     }
 
     private static bool IsSetpointValidityField(OpcUaField field) =>

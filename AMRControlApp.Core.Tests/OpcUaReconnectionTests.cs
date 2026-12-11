@@ -271,6 +271,38 @@ public class OpcUaReconnectionTests
         Assert.Equal(2, opener.Attempts);
     }
 
+    [Fact]
+    public async Task Reconnect_drops_old_metadata_when_new_session_does_not_publish_nodes()
+    {
+        var first = new OpcUaConnectionTests.FakeSession();
+        first.InitialOptionalValues[OpcUaField.BrandCode] = new DataValue(Variant.From((short)1));
+        first.InitialOptionalValues[OpcUaField.Model] = new DataValue(Variant.From("old"));
+        first.InitialOptionalValues[OpcUaField.SerialNumber] = new DataValue(Variant.From("old-serial"));
+        first.InitialOptionalValues[OpcUaField.BatterySoc] = new DataValue(Variant.From((short)80));
+        var second = new OpcUaConnectionTests.FakeSession { RemoteIdentificationChildren = [], RemoteBatteryChildren = [] };
+        var sessions = new Queue<IOpcUaSession>([first, second]);
+        var delay = new ControlledDelay();
+        var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult(sessions.Dequeue()), delay.WaitAsync);
+        await using var service = new ControllerService(new Factory(connection));
+        var telemetry = Channel.CreateUnbounded<ControllerTelemetry>();
+        service.ControllerTelemetryReceived += value => telemetry.Writer.TryWrite(value);
+        await service.ConnectAsync(Settings());
+        var initial = await telemetry.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(((short)1, "old", "old-serial", 80d),
+            (initial.BrandCode, initial.Model, initial.SerialNumber, initial.BatteryPercent));
+        first.Lose();
+        var retry = await delay.NextAsync();
+        Assert.Null(service.LastControllerTelemetry!.Model);
+        retry.Release();
+        var fresh = await telemetry.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Null(fresh.BrandCode);
+        Assert.Null(fresh.Model);
+        Assert.Null(fresh.SerialNumber);
+        Assert.Null(fresh.BatteryPercent);
+        Assert.Null(service.LastControllerTelemetry!.Model);
+        Assert.Null(service.LastControllerTelemetry.BatteryPercent);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

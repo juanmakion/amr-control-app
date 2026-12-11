@@ -155,6 +155,35 @@ public class ControllerServiceConnectionTests
         Assert.Equal(0, clock.ActiveTimerCount);
     }
 
+    [Fact]
+    public async Task OpcUa_metadata_does_not_survive_loss_or_a_snapshot_with_missing_fields()
+    {
+        var connection = new FakeConnection { SupportsDriveCommands = false };
+        await using var service = new ControllerService(new FakeFactory(connection));
+        var updates = Channel.CreateUnbounded<ControllerTelemetry>();
+        service.ControllerTelemetryReceived += telemetry => updates.Writer.TryWrite(telemetry);
+        await service.ConnectAsync(new ConnectionSettings("test") { Type = ControllerConnectionType.OpcUa });
+        connection.Publish(new ControllerTelemetry(BatteryPercent: 70) { BrandCode = 1, Model = "old", SerialNumber = "old-serial" });
+        await updates.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+
+        connection.SetState(ControllerConnectionState.Reconnecting);
+        Assert.Null(service.LastControllerTelemetry!.BrandCode);
+        Assert.Null(service.LastControllerTelemetry.Model);
+        Assert.Null(service.LastControllerTelemetry.SerialNumber);
+        Assert.Null(service.LastControllerTelemetry.BatteryPercent);
+
+        connection.SetState(ControllerConnectionState.Connected);
+        connection.Publish(new ControllerTelemetry(BatteryPercent: 50) { BrandCode = 2, Model = "new", SerialNumber = "new-serial" });
+        await updates.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("new", service.LastControllerTelemetry!.Model);
+        connection.Publish(new ControllerTelemetry());
+        await updates.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Null(service.LastControllerTelemetry!.BrandCode);
+        Assert.Null(service.LastControllerTelemetry.Model);
+        Assert.Null(service.LastControllerTelemetry.SerialNumber);
+        Assert.Null(service.LastControllerTelemetry.BatteryPercent);
+    }
+
     private static async Task WaitForState(ControllerService service, LinkState target)
     {
         if (service.State == target) return;
@@ -201,7 +230,7 @@ public class ControllerServiceConnectionTests
         public void Lose() => _updates.Writer.TryComplete();
         public async Task<DriveCommand> NextCommandAsync() => await _commands.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
         public async ValueTask DisposeAsync() => await DisconnectAsync();
-        private void SetState(ControllerConnectionState state) { State = state; StateChanged?.Invoke(state); }
+        public void SetState(ControllerConnectionState state) { State = state; StateChanged?.Invoke(state); }
     }
 
     private sealed class ManualTimeProvider : TimeProvider

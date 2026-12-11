@@ -145,6 +145,8 @@ public sealed class ControllerService : IAsyncDisposable
                 {
                     if (!ReferenceEquals(_connection, connection) || ct.IsCancellationRequested) return;
                     stateChanged = true;
+                    if (state != ControllerConnectionState.Connected && LastControllerTelemetry is { } last)
+                        LastControllerTelemetry = last with { BrandCode = null, Model = null, SerialNumber = null, BatteryPercent = null };
                     SetState(MapOpcUaState(state));
                 }
             };
@@ -343,37 +345,41 @@ public sealed class ControllerService : IAsyncDisposable
                     if (State == LinkState.Lost) SetState(LinkState.Connected);
                     StatusReceived?.Invoke(LastStatus.Value);
                 }
-                var previous = LastControllerTelemetry;
-                LastControllerTelemetry = new ControllerTelemetry(
-                    telemetry.BatteryPercent ?? previous?.BatteryPercent,
-                    telemetry.Errors ?? previous?.Errors,
-                    telemetry.Status ?? previous?.Status,
-                    telemetry.ActualLinearVelocity ?? previous?.ActualLinearVelocity,
-                    telemetry.LifterActualHeightMm ?? previous?.LifterActualHeightMm,
-                    telemetry.PlcConnected ?? previous?.PlcConnected)
+                lock (_lock)
                 {
-                    RemoteControl = telemetry.RemoteControl ?? previous?.RemoteControl,
-                    RemoteLinearSpeed = telemetry.RemoteLinearSpeed ?? previous?.RemoteLinearSpeed,
-                    RemoteAngularSpeed = telemetry.RemoteAngularSpeed ?? previous?.RemoteAngularSpeed,
-                    KinematicLimits = telemetry.KinematicLimits ?? previous?.KinematicLimits,
-                    JoystickOk = telemetry.JoystickOk ?? previous?.JoystickOk,
-                    ActualAngularVelocity = telemetry.ActualAngularVelocity ?? previous?.ActualAngularVelocity,
-                    RemoteActualLinearSpeed = telemetry.RemoteActualLinearSpeed ?? previous?.RemoteActualLinearSpeed,
-                    RemoteActualAngularSpeed = telemetry.RemoteActualAngularSpeed ?? previous?.RemoteActualAngularSpeed,
-                    RemoteActualXSpeed = telemetry.RemoteActualXSpeed ?? previous?.RemoteActualXSpeed,
-                    RemoteActualYSpeed = telemetry.RemoteActualYSpeed ?? previous?.RemoteActualYSpeed,
-                    RemoteLinearSpeedSetpoint = telemetry.RemoteLinearSpeedSetpoint ?? previous?.RemoteLinearSpeedSetpoint,
-                    RemoteAngularSpeedSetpoint = telemetry.RemoteAngularSpeedSetpoint ?? previous?.RemoteAngularSpeedSetpoint,
-                    RemoteXSpeedSetpoint = telemetry.RemoteXSpeedSetpoint ?? previous?.RemoteXSpeedSetpoint,
-                    RemoteYSpeedSetpoint = telemetry.RemoteYSpeedSetpoint ?? previous?.RemoteYSpeedSetpoint,
-                    RemoteHasLinearSpeedSetpoint = telemetry.RemoteHasLinearSpeedSetpoint ?? previous?.RemoteHasLinearSpeedSetpoint,
-                    RemoteHasAngularSpeedSetpoint = telemetry.RemoteHasAngularSpeedSetpoint ?? previous?.RemoteHasAngularSpeedSetpoint,
-                    RemoteHasXSpeedSetpoint = telemetry.RemoteHasXSpeedSetpoint ?? previous?.RemoteHasXSpeedSetpoint,
-                    RemoteHasYSpeedSetpoint = telemetry.RemoteHasYSpeedSetpoint ?? previous?.RemoteHasYSpeedSetpoint,
-                    BrandCode = telemetry.BrandCode ?? previous?.BrandCode,
-                    Model = telemetry.Model ?? previous?.Model,
-                    SerialNumber = telemetry.SerialNumber ?? previous?.SerialNumber
-                };
+                    if (ConnectionType == ControllerConnectionType.OpcUa && State != LinkState.Connected) continue;
+                    var previous = LastControllerTelemetry;
+                    LastControllerTelemetry = new ControllerTelemetry(
+                        ConnectionType == ControllerConnectionType.OpcUa ? telemetry.BatteryPercent : telemetry.BatteryPercent ?? previous?.BatteryPercent,
+                        telemetry.Errors ?? previous?.Errors,
+                        telemetry.Status ?? previous?.Status,
+                        telemetry.ActualLinearVelocity ?? previous?.ActualLinearVelocity,
+                        telemetry.LifterActualHeightMm ?? previous?.LifterActualHeightMm,
+                        telemetry.PlcConnected ?? previous?.PlcConnected)
+                    {
+                        RemoteControl = telemetry.RemoteControl ?? previous?.RemoteControl,
+                        RemoteLinearSpeed = telemetry.RemoteLinearSpeed ?? previous?.RemoteLinearSpeed,
+                        RemoteAngularSpeed = telemetry.RemoteAngularSpeed ?? previous?.RemoteAngularSpeed,
+                        KinematicLimits = telemetry.KinematicLimits ?? previous?.KinematicLimits,
+                        JoystickOk = telemetry.JoystickOk ?? previous?.JoystickOk,
+                        ActualAngularVelocity = telemetry.ActualAngularVelocity ?? previous?.ActualAngularVelocity,
+                        RemoteActualLinearSpeed = telemetry.RemoteActualLinearSpeed ?? previous?.RemoteActualLinearSpeed,
+                        RemoteActualAngularSpeed = telemetry.RemoteActualAngularSpeed ?? previous?.RemoteActualAngularSpeed,
+                        RemoteActualXSpeed = telemetry.RemoteActualXSpeed ?? previous?.RemoteActualXSpeed,
+                        RemoteActualYSpeed = telemetry.RemoteActualYSpeed ?? previous?.RemoteActualYSpeed,
+                        RemoteLinearSpeedSetpoint = telemetry.RemoteLinearSpeedSetpoint ?? previous?.RemoteLinearSpeedSetpoint,
+                        RemoteAngularSpeedSetpoint = telemetry.RemoteAngularSpeedSetpoint ?? previous?.RemoteAngularSpeedSetpoint,
+                        RemoteXSpeedSetpoint = telemetry.RemoteXSpeedSetpoint ?? previous?.RemoteXSpeedSetpoint,
+                        RemoteYSpeedSetpoint = telemetry.RemoteYSpeedSetpoint ?? previous?.RemoteYSpeedSetpoint,
+                        RemoteHasLinearSpeedSetpoint = telemetry.RemoteHasLinearSpeedSetpoint ?? previous?.RemoteHasLinearSpeedSetpoint,
+                        RemoteHasAngularSpeedSetpoint = telemetry.RemoteHasAngularSpeedSetpoint ?? previous?.RemoteHasAngularSpeedSetpoint,
+                        RemoteHasXSpeedSetpoint = telemetry.RemoteHasXSpeedSetpoint ?? previous?.RemoteHasXSpeedSetpoint,
+                        RemoteHasYSpeedSetpoint = telemetry.RemoteHasYSpeedSetpoint ?? previous?.RemoteHasYSpeedSetpoint,
+                        BrandCode = ConnectionType == ControllerConnectionType.OpcUa ? telemetry.BrandCode : telemetry.BrandCode ?? previous?.BrandCode,
+                        Model = ConnectionType == ControllerConnectionType.OpcUa ? telemetry.Model : telemetry.Model ?? previous?.Model,
+                        SerialNumber = ConnectionType == ControllerConnectionType.OpcUa ? telemetry.SerialNumber : telemetry.SerialNumber ?? previous?.SerialNumber
+                    };
+                }
                 if (telemetry.BatteryPercent is { } battery && telemetry.Errors is { } errors)
                 {
                     LastTelemetry = new AgvTelemetry(battery, (AgvErrors)errors);

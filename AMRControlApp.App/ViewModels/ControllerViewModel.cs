@@ -176,7 +176,10 @@ public partial class ControllerViewModel : ObservableObject
         if (!CanUseDiagnosticJoystick) ResetJoystick();
     }
 
-    private void OnTelemetry(ControllerTelemetry t) => MainThread.BeginInvokeOnMainThread(() => ApplyTelemetry(t));
+    private void OnTelemetry(ControllerTelemetry t) => MainThread.BeginInvokeOnMainThread(() =>
+    {
+        if (!IsOpcUa || _service.State == LinkState.Connected) ApplyTelemetry(t);
+    });
 
     private void OnConnectionError(Exception error) => MainThread.BeginInvokeOnMainThread(() => ConnectionErrorText = error.Message);
 
@@ -207,9 +210,19 @@ public partial class ControllerViewModel : ObservableObject
         if (t.RemoteHasAngularSpeedSetpoint is { } hasAngular) RemoteHasAngularSpeedSetpoint = hasAngular;
         if (t.RemoteHasXSpeedSetpoint is { } hasX) RemoteHasXSpeedSetpoint = hasX;
         if (t.RemoteHasYSpeedSetpoint is { } hasY) RemoteHasYSpeedSetpoint = hasY;
-        if (t.BrandCode is { } brand) BrandCode = brand;
-        if (t.Model is { } model) Model = model;
-        if (t.SerialNumber is { } serial) SerialNumber = serial;
+        if (IsOpcUa)
+        {
+            BrandCode = t.BrandCode;
+            Model = t.Model;
+            SerialNumber = t.SerialNumber;
+            HasTelemetry = t.BatteryPercent.HasValue;
+        }
+        else
+        {
+            if (t.BrandCode is { } brand) BrandCode = brand;
+            if (t.Model is { } model) Model = model;
+            if (t.SerialNumber is { } serial) SerialNumber = serial;
+        }
         if (t.LifterActualHeightMm is { } height) LifterActualHeightMm = height;
         if (t.PlcConnected is { } connected) PlcConnected = connected;
         if (t.RemoteControl is { } remote) RemoteStatus = remote;
@@ -249,6 +262,13 @@ public partial class ControllerViewModel : ObservableObject
             {
                 ControlRequested = false;
                 ResetJoystick();
+                if (IsOpcUa)
+                {
+                    BrandCode = null;
+                    Model = null;
+                    SerialNumber = null;
+                    HasTelemetry = false;
+                }
             }
         });
 
