@@ -126,6 +126,27 @@ public class OpcUaConnectionTests
     }
 
     [Fact]
+    public async Task Remote_actual_speed_updates_without_control_ownership()
+    {
+        var fake = new FakeSession();
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
+        await connection.ConnectAsync();
+        var initial = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.False(initial.RemoteControl!.RemoteDriveEnabled);
+        Assert.Null(initial.RemoteActualLinearSpeed);
+
+        fake.Change(OpcUaField.RemoteActualLinearSpeed, Value(450f));
+        var linearUpdate = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        Assert.False(linearUpdate.RemoteControl!.RemoteDriveEnabled);
+        Assert.Equal(450f, linearUpdate.RemoteActualLinearSpeed);
+        fake.Change(OpcUaField.RemoteActualAngularSpeed, Value(-12f));
+        var angularUpdate = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+
+        Assert.False(angularUpdate.RemoteControl!.RemoteDriveEnabled);
+        Assert.Equal(-1.2f, angularUpdate.RemoteActualAngularSpeed);
+    }
+
+    [Fact]
     public async Task Duplicate_name_is_ambiguous()
     {
         var fake = new FakeSession();

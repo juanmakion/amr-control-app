@@ -18,5 +18,7 @@ The default OPC UA connection supports ownership and joystick commands, includin
 
 The controller menu switches between the joystick, **AMR Factsheet** (PLC kinematic limits), and **AMR Status** (actual linear velocity and lift position). Actual angular velocity comes from `AMRSystemSimulated/Kinematics/AngularSpeed` (shown in mrad/s). The operating mode comes from the required `AMRRemoteControl/AMRSystemRemote/Status/OperationMode`. If the optional `AMRSystemRemote/Kinematics/LinearSpeed` and `AngularSpeed` exist they are shown too (remote actual speed); if absent the app ignores them. The PLC remote angular speed is a command, not actual feedback. Leaving the joystick view releases its interaction. The control indicator displays YES only when the connected PLC reports both accepted and active; a pending request can still be released. E-STOP is available for TCP only and remains disabled for OPC UA.
 
+The OPC UA contract currently does not publish battery percentage, AGV manufacturer/model/serial, or separate linear X/Y speed components. The controller screen marks those fields unavailable rather than deriving or inventing values; the available scalar linear speed remains distinct from the PLC's optional remote actual-speed feedback.
+
 ### 
 Future production work requires authenticated `Basic256Sha256`/`SignAndEncrypt`, client certificates and trust, independently engineered safety, and a separately validated production motion contract. This development profile must not be used as a production control or safety system.

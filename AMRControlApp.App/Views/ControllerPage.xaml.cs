@@ -71,7 +71,7 @@ public partial class ControllerPage : ContentPage
         JoystickScreen.IsVisible = choice == "0";
         FactsheetScreen.IsVisible = choice == "1";
         StatusScreen.IsVisible = choice == "2";
-        ScreenTitle.Text = choice switch { "1" => "AMR FACTSHEET", "2" => "AMR STATUS", _ => "CONTROLLER" };
+        ScreenTitle.Text = choice switch { "1" => "AMR FACTSHEET", "2" => "AMR STATUS", _ => "JOYSTICK" };
         NavigationMenu.IsVisible = false;
         Joystick.IsEnabled = JoystickScreen.IsVisible;
         OpcUaJoystick.IsEnabled = JoystickScreen.IsVisible;

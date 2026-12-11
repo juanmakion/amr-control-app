@@ -38,6 +38,7 @@ public sealed class ControllerService : IAsyncDisposable
 
     public LinkState State { get; private set; } = LinkState.Disconnected;
     public ControllerConnectionType ConnectionType { get; private set; } = ControllerConnectionType.Tcp;
+    public string? ActiveAddress { get; private set; }
     public bool SupportsDriveCommands => _connection?.SupportsDriveCommands == true;
     public AgvFrame? LastStatus { get; private set; }
 
@@ -75,6 +76,8 @@ public sealed class ControllerService : IAsyncDisposable
             throw new InvalidOperationException("Joystick motion commands require an OPC UA connection");
         await DisconnectAsync();
         ConnectionType = s.Type;
+        ActiveAddress = s.Type == ControllerConnectionType.OpcUa && Uri.TryCreate(s.OpcUaEndpointUrl, UriKind.Absolute, out var endpoint)
+            ? endpoint.Host : s.Host;
         LastControllerTelemetry = null;
         LastControllerIdentity = null;
         LastTelemetry = null;
@@ -389,6 +392,7 @@ public sealed class ControllerService : IAsyncDisposable
         }
 
         await CloseSessionAsync();
+        ActiveAddress = null;
         SetState(LinkState.Disconnected);
     }
 

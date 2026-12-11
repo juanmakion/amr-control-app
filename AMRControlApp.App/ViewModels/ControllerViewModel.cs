@@ -11,7 +11,7 @@ public partial class ControllerViewModel : ObservableObject
     private double _x, _y;
     private bool _joystickInteracting;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(CanUseDiagnosticJoystick), nameof(LinkText), nameof(LinearVelocityText), nameof(AngularVelocityText), nameof(RemoteActualSpeedText), nameof(LifterHeightText), nameof(PlcConnectedText), nameof(RemoteStatusText), nameof(OperatingModeText), nameof(RemoteLinearSpeedText), nameof(RemoteAngularSpeedText), nameof(KinematicLimitsText), nameof(JoystickOkText), nameof(CanRequestControl), nameof(CanReleaseControl), nameof(ControlGranted), nameof(ControlStatusText), nameof(ControlStatusColor), nameof(ControlButtonText), nameof(CanToggleControl), nameof(ProtocolText))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(CanUseDiagnosticJoystick), nameof(LinkText), nameof(IpAddressText), nameof(BatteryText), nameof(LinearVelocityText), nameof(AngularVelocityText), nameof(RemoteActualSpeedText), nameof(RemoteActualLinearSpeedText), nameof(RemoteActualAngularSpeedText), nameof(LifterHeightText), nameof(PlcConnectedText), nameof(RemoteStatusText), nameof(OperatingModeText), nameof(RemoteLinearSpeedText), nameof(RemoteAngularSpeedText), nameof(KinematicLimitsText), nameof(JoystickOkText), nameof(CanRequestControl), nameof(CanReleaseControl), nameof(ControlGranted), nameof(ControlStatusText), nameof(ControlStatusColor), nameof(ControlButtonText), nameof(CanToggleControl), nameof(ProtocolText))]
     private LinkState _linkState;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl))]
@@ -48,14 +48,15 @@ public partial class ControllerViewModel : ObservableObject
     public string OperatingModeText => RemoteStatus is { } status
         ? $"Mode: {status.OperatingMode}: {OperationModeName(status.OperatingMode)}{StaleSuffix}"
         : "Mode: --";
+    public string IpAddressText => string.IsNullOrWhiteSpace(_service.ActiveAddress) ? "--" : _service.ActiveAddress;
     private static string OperationModeName(int mode) => mode switch { 0 => "None", 1 => "Auto", 2 => "Maintenance", 3 => "MBR", _ => "Unknown" };
     public string RemoteStatusText => RemoteStatus is not { } status ? "PLC ownership status unavailable" :
         $"PLC ownership status{StaleSuffix}\nControlOwner: {status.ControlOwner}\nACAControlAccepted: {YesNo(status.ACAControlAccepted)}\nACAControlActive: {YesNo(status.ACAControlActive)}\nCommunicationOk: {YesNo(status.CommunicationOk)}\nRemoteDriveEnabled: {YesNo(status.RemoteDriveEnabled)}\nSafetyOk: {YesNo(status.SafetyOk)}\nOperatingMode: {status.OperatingMode}\nRemoteFault: {YesNo(status.RemoteFault)}";
     private static string YesNo(bool value) => value ? "Yes" : "No";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(LinearVelocityText))] private float? _actualLinearVelocity;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(AngularVelocityText))] private float? _actualAngularVelocity;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteActualSpeedText))] private float? _remoteActualLinearSpeed;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteActualSpeedText))] private float? _remoteActualAngularSpeed;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteActualSpeedText), nameof(RemoteActualLinearSpeedText))] private float? _remoteActualLinearSpeed;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteActualSpeedText), nameof(RemoteActualAngularSpeedText))] private float? _remoteActualAngularSpeed;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(LifterHeightText))] private float? _lifterActualHeightMm;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(PlcConnectedText))] private bool? _plcConnected;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteLinearSpeedText))] private short? _remoteLinearSpeed;
@@ -66,12 +67,15 @@ public partial class ControllerViewModel : ObservableObject
     [ObservableProperty] private double _joystickAngularPercent;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(RequestedLinearSpeedText))] private short? _requestedLinearSpeed = 0;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(RequestedAngularSpeedText))] private short? _requestedAngularSpeed = 0;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(LinearExpansionText))] private bool _isLinearExpanded;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasConnectionError))] private string? _connectionErrorText;
     private string StaleSuffix => IsOpcUa && LinkState != LinkState.Connected ? " (stale)" : string.Empty;
     public string LinearVelocityText => ActualLinearVelocity is { } value ? $"{value:0.###} mm/s{StaleSuffix}" : "--";
     public string AngularVelocityText => ActualAngularVelocity is { } value ? $"{value:0.###} mrad/s{StaleSuffix}" : "--";
     public string RemoteActualSpeedText => RemoteActualLinearSpeed is null && RemoteActualAngularSpeed is null ? "--"
         : $"{RemoteActualLinearSpeed:0.###} mm/s, {RemoteActualAngularSpeed:0.###} mrad/s{StaleSuffix}";
+    public string RemoteActualLinearSpeedText => RemoteActualLinearSpeed is { } value ? $"{value:0.###} mm/s{StaleSuffix}" : "--";
+    public string RemoteActualAngularSpeedText => RemoteActualAngularSpeed is { } value ? $"{value:0.###} mrad/s{StaleSuffix}" : "--";
     public string LifterHeightText => LifterActualHeightMm is { } value ? $"{value:0.###} mm{StaleSuffix}" : "--";
     public string PlcConnectedText => PlcConnected is { } value ? (value ? "Yes" : "No") + StaleSuffix : "--";
     public string RemoteLinearSpeedText => RemoteLinearSpeed is { } value ? $"{value} mm/s{StaleSuffix}" : "--";
@@ -79,8 +83,9 @@ public partial class ControllerViewModel : ObservableObject
     public string JoystickOkText => JoystickOk is { } value ? YesNo(value) + StaleSuffix : "--";
     public string JoystickSequenceText => _service.JoystickCommittedSequence?.ToString() ?? "--";
     public string JoystickDeadmanText => YesNo(_service.JoystickCommittedDeadman);
-    public string RequestedLinearSpeedText => RequestedLinearSpeed is { } value ? $"{value} mm/s" : "-- (PLC limit unavailable)";
-    public string RequestedAngularSpeedText => RequestedAngularSpeed is { } value ? $"{value} mrad/s" : "-- (PLC limit unavailable)";
+    public string RequestedLinearSpeedText => RequestedLinearSpeed is { } value ? $"{value} mm/s" : "--";
+    public string RequestedAngularSpeedText => RequestedAngularSpeed is { } value ? $"{value} mrad/s" : "--";
+    public string LinearExpansionText => IsLinearExpanded ? "v" : ">";
     public string KinematicLimitsText => KinematicLimits is not { } limits ? "Unavailable" :
         $"Max linear speed: {FormatLimit(limits.MaxLinearSpeed, "mm/s")}\n" +
         $"Max angular speed: {FormatLimit(limits.MaxAngularSpeed, "mrad/s")}\n" +
@@ -100,7 +105,7 @@ public partial class ControllerViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasErrors))] private string _errorsText = string.Empty;
 
     public double BatteryProgress => BatteryPercent / 100.0;
-    public string BatteryText => HasTelemetry ? $"{BatteryPercent:0}%" : "--";
+    public string BatteryText => HasTelemetry ? $"{BatteryPercent:0}%" : IsOpcUa ? "-- (not provided)" : "--";
     public bool BatteryLow => HasTelemetry && BatteryPercent < 20;
     public bool HasErrors => !string.IsNullOrEmpty(ErrorsText);
     public string SpeedText => $"{ActualSpeed / 10.0:0}% | rot {ActualRotation / 10.0:0}%";
@@ -249,6 +254,9 @@ public partial class ControllerViewModel : ObservableObject
         // Preserve the legacy TCP rotation sign while diagnostics use the ROS convention.
         _service.SetMove((short)(linearPercent * scale), (short)(-angularPercent * scale));
     }
+
+    [RelayCommand]
+    private void ToggleLinearExpanded() => IsLinearExpanded = !IsLinearExpanded;
 
     [RelayCommand]
     private Task RequestControlAsync() => ChangeOwnershipAsync(true);

@@ -7,15 +7,13 @@
     xmlns:controls="clr-namespace:KionController.App.Controls"
     x:DataType="vm:ControllerViewModel"
     BackgroundColor="#F2F5F8"
-    Title="Controller">
+    Title="Joystick">
 
     <Shell.TitleView>
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" VerticalOptions="Center">
             <Button x:Name="MenuButton" Text="☰" Clicked="OnMenuClicked" SemanticProperties.Description="Open controller menu"
                     BackgroundColor="Transparent" TextColor="White" FontSize="22" Padding="4,0" />
-            <Label x:Name="ScreenTitle" Grid.Column="1" Text="CONTROLLER" TextColor="White" FontAttributes="Bold" FontSize="16" VerticalOptions="Center" />
-            <Label Grid.Column="2" Text="{Binding OperatingModeText}" IsVisible="{Binding IsOpcUa}"
-                   TextColor="#BDE8EA" FontAttributes="Bold" FontSize="13" VerticalOptions="Center" />
+            <Label x:Name="ScreenTitle" Grid.Column="1" Text="JOYSTICK" TextColor="White" FontAttributes="Bold" FontSize="16" VerticalOptions="Center" />
         </Grid>
     </Shell.TitleView>
 
@@ -39,44 +37,77 @@
 
     <Grid RowDefinitions="Auto,*" RowSpacing="4" Padding="6">
         <Border Grid.Row="0" Style="{StaticResource Card}">
-                    <VerticalStackLayout Spacing="2">
-                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                            <Label Text="{Binding LinkText}" TextColor="#143A49" FontAttributes="Bold" VerticalOptions="Center" />
-                            <Label Grid.Column="1" Text="{Binding ProtocolText}" TextColor="#526879" FontSize="12" VerticalOptions="Center" />
-                            <Button Grid.Column="2" Text="DISCONNECT" Command="{Binding DisconnectCommand}" FontSize="12" />
-                        </Grid>
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                            <Label Text="{Binding PlateText, StringFormat='AGV: {0}'}" Style="{StaticResource Metric}" />
-                            <Label Grid.Column="1" Text="{Binding BatteryText, StringFormat='Battery: {0}'}" Style="{StaticResource Metric}">
-                                <Label.Triggers>
-                                    <DataTrigger TargetType="Label" Binding="{Binding BatteryLow}" Value="True">
-                                        <Setter Property="TextColor" Value="#B42318" />
-                                        <Setter Property="FontAttributes" Value="Bold" />
-                                    </DataTrigger>
-                                </Label.Triggers>
-                            </Label>
-                        </Grid>
-                        <Label Text="E-STOP ACTIVE" TextColor="#B42318" FontAttributes="Bold" IsVisible="{Binding EStopActive}" />
-                        <Label Text="FAULT" TextColor="#B42318" FontAttributes="Bold" IsVisible="{Binding Fault}" />
-                        <Label Text="{Binding ConnectionErrorText}" TextColor="#B42318" IsVisible="{Binding HasConnectionError}" />
-                        <Label Text="{Binding ErrorsText, StringFormat='Errors: {0}'}" TextColor="#B42318" IsVisible="{Binding HasErrors}" />
-                    </VerticalStackLayout>
+            <VerticalStackLayout Spacing="3">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <Label Text="{Binding LinkText}" TextColor="#143A49" FontAttributes="Bold" VerticalOptions="Center" />
+                    <Label Grid.Column="1" Text="{Binding ProtocolText}" TextColor="#526879" FontSize="12" VerticalOptions="Center" />
+                    <Button Grid.Column="2" Text="DISCONNECT" Command="{Binding DisconnectCommand}" FontSize="12" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Label Text="{Binding PlateText, StringFormat='AGV: {0}'}" Style="{StaticResource Metric}" />
+                    <Label Grid.Column="1" Text="{Binding BatteryText, StringFormat='Battery: {0}'}" Style="{StaticResource Metric}">
+                        <Label.Triggers>
+                            <DataTrigger TargetType="Label" Binding="{Binding BatteryLow}" Value="True">
+                                <Setter Property="TextColor" Value="#B42318" />
+                                <Setter Property="FontAttributes" Value="Bold" />
+                            </DataTrigger>
+                        </Label.Triggers>
+                    </Label>
+                </Grid>
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
+                    <Label Text="Brand: --" Style="{StaticResource Metric}" FontSize="11" />
+                    <Label Grid.Column="1" Text="Model: --" Style="{StaticResource Metric}" FontSize="11" />
+                    <Label Grid.Column="2" Text="Serial: --" Style="{StaticResource Metric}" FontSize="11" />
+                </Grid>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                    <Label Text="{Binding IpAddressText, StringFormat='IP: {0}'}" Style="{StaticResource Metric}" />
+                    <Label Grid.Column="1" Text="{Binding OperatingModeText}" Style="{StaticResource Metric}" HorizontalTextAlignment="End" />
+                </Grid>
+                <Label Text="REAL uses optional AMRSystemRemote/Kinematics; battery, brand/model/serial and linear X/Y are not published."
+                       Style="{StaticResource Metric}" FontSize="10" TextColor="#526879" IsVisible="{Binding IsOpcUa}" />
+                <Label Text="E-STOP ACTIVE" TextColor="#B42318" FontAttributes="Bold" IsVisible="{Binding EStopActive}" />
+                <Label Text="FAULT" TextColor="#B42318" FontAttributes="Bold" IsVisible="{Binding Fault}" />
+                <Label Text="{Binding ConnectionErrorText}" TextColor="#B42318" IsVisible="{Binding HasConnectionError}" />
+                <Label Text="{Binding ErrorsText, StringFormat='Errors: {0}'}" TextColor="#B42318" IsVisible="{Binding HasErrors}" />
+            </VerticalStackLayout>
         </Border>
 
         <Grid Grid.Row="1">
             <Grid x:Name="JoystickScreen" RowDefinitions="Auto,*" RowSpacing="4">
                 <Border Grid.Row="0" Style="{StaticResource Card}" IsVisible="{Binding IsOpcUa}">
-                    <Grid ColumnDefinitions="Auto,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="2">
-                        <Label Text="SPEED" Style="{StaticResource SectionTitle}" />
-                        <Label Grid.Column="1" Text="SETPOINT" Style="{StaticResource SectionTitle}" />
-                        <Label Grid.Column="2" Text="PLC COMMAND" Style="{StaticResource SectionTitle}" />
-                        <Label Grid.Row="1" Text="Linear" Style="{StaticResource Metric}" />
-                        <Label Grid.Row="1" Grid.Column="1" Text="{Binding RequestedLinearSpeedText}" Style="{StaticResource Metric}" />
-                        <Label Grid.Row="1" Grid.Column="2" Text="{Binding RemoteLinearSpeedText}" Style="{StaticResource Metric}" />
-                        <Label Grid.Row="2" Text="Angular" Style="{StaticResource Metric}" />
-                        <Label Grid.Row="2" Grid.Column="1" Text="{Binding RequestedAngularSpeedText}" Style="{StaticResource Metric}" />
-                        <Label Grid.Row="2" Grid.Column="2" Text="{Binding RemoteAngularSpeedText}" Style="{StaticResource Metric}" />
-                    </Grid>
+                    <VerticalStackLayout Spacing="3">
+                        <Grid ColumnDefinitions="58,*,*,*" ColumnSpacing="4">
+                            <Label Text="SPEED" Style="{StaticResource SectionTitle}" />
+                            <Label Grid.Column="1" Text="JOYSTICK" Style="{StaticResource SectionTitle}" FontSize="10" />
+                            <Label Grid.Column="2" Text="ACCEPTED" Style="{StaticResource SectionTitle}" FontSize="10" />
+                            <Label Grid.Column="3" Text="REAL" Style="{StaticResource SectionTitle}" FontSize="10" />
+                        </Grid>
+                        <Grid ColumnDefinitions="58,*,*,*" ColumnSpacing="4">
+                            <Button Text="{Binding LinearExpansionText, StringFormat='Linear {0}'}" Command="{Binding ToggleLinearExpandedCommand}"
+                                    Padding="0" HeightRequest="28" FontSize="11" BackgroundColor="Transparent" TextColor="#142B3A" HorizontalOptions="Start" />
+                            <Label Grid.Column="1" Text="{Binding RequestedLinearSpeedText}" Style="{StaticResource Metric}" FontSize="11" VerticalOptions="Center" />
+                            <Label Grid.Column="2" Text="{Binding RemoteLinearSpeedText}" Style="{StaticResource Metric}" FontSize="11" VerticalOptions="Center" />
+                            <Label Grid.Column="3" Text="{Binding RemoteActualLinearSpeedText}" Style="{StaticResource Metric}" FontSize="11" VerticalOptions="Center" />
+                        </Grid>
+                        <Grid ColumnDefinitions="58,*,*,*" ColumnSpacing="4" IsVisible="{Binding IsLinearExpanded}">
+                            <Label Text="X" Style="{StaticResource Metric}" FontSize="11" />
+                            <Label Grid.Column="1" Text="--" Style="{StaticResource Metric}" FontSize="11" />
+                            <Label Grid.Column="2" Text="--" Style="{StaticResource Metric}" FontSize="11" />
+                            <Label Grid.Column="3" Text="--" Style="{StaticResource Metric}" FontSize="11" />
+                        </Grid>
+                        <Grid ColumnDefinitions="58,*,*,*" ColumnSpacing="4" IsVisible="{Binding IsLinearExpanded}">
+                            <Label Text="Y" Style="{StaticResource Metric}" FontSize="11" />
+                            <Label Grid.Column="1" Text="{Binding RequestedLinearSpeedText}" Style="{StaticResource Metric}" FontSize="11" />
+                            <Label Grid.Column="2" Text="{Binding RemoteLinearSpeedText}" Style="{StaticResource Metric}" FontSize="11" />
+                            <Label Grid.Column="3" Text="{Binding RemoteActualLinearSpeedText}" Style="{StaticResource Metric}" FontSize="11" />
+                        </Grid>
+                        <Grid ColumnDefinitions="58,*,*,*" ColumnSpacing="4">
+                            <Label Text="Angular" Style="{StaticResource Metric}" FontSize="11" />
+                            <Label Grid.Column="1" Text="{Binding RequestedAngularSpeedText}" Style="{StaticResource Metric}" FontSize="11" />
+                            <Label Grid.Column="2" Text="{Binding RemoteAngularSpeedText}" Style="{StaticResource Metric}" FontSize="11" />
+                            <Label Grid.Column="3" Text="{Binding RemoteActualAngularSpeedText}" Style="{StaticResource Metric}" FontSize="11" />
+                        </Grid>
+                    </VerticalStackLayout>
                 </Border>
 
                 <Border Grid.Row="1" Style="{StaticResource Card}">
