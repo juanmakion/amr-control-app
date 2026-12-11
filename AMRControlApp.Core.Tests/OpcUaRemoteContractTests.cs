@@ -70,7 +70,8 @@ public class OpcUaRemoteContractTests
         Assert.Equal(Enumerable.Range(0, 17).Select(i => new NodeId($"download-{i}", index)),
             nodes.Fields.Skip(3).Take(17).Select(field => field.Node));
         Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), new NodeId("node-AMRSimulation", 2),
-            new NodeId("node-SimCommunication", 2), new NodeId("node-AMRSystemSimulated", 2), new NodeId("node-Kinematics", 2), new NodeId("node-Carrier0", 2), new NodeId("node-AMRRemoteControl", 2), new NodeId("node-AMRSystemRemote", 2), new NodeId("node-RemoteStatus", 2), new NodeId("node-RemoteConfig", 2), new NodeId("node-RemoteLimits", 2), new NodeId("node-Communication", 2), new NodeId("node-JoystickCommunication", 2), new NodeId("node-RemoteKinematics", 2) }, session.Browsed);
+            new NodeId("node-SimCommunication", 2), new NodeId("node-AMRSystemSimulated", 2), new NodeId("node-Kinematics", 2), new NodeId("node-Carrier0", 2), new NodeId("node-AMRRemoteControl", 2), new NodeId("node-AMRSystemRemote", 2), new NodeId("node-RemoteStatus", 2), new NodeId("node-RemoteConfig", 2),             new NodeId("node-RemoteLimits", 2), new NodeId("node-Communication", 2), new NodeId("node-JoystickCommunication", 2),
+            new NodeId("node-RemoteKinematics", 2), new NodeId("node-RemoteIdentification", 2), new NodeId("node-RemoteBattery", 2) }, session.Browsed);
     }
 
     [Fact]

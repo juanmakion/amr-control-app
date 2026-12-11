@@ -18,7 +18,7 @@ public class OpcUaConnectionTests
     };
     private static DataValue Value(object value) => new(value switch
     {
-        bool v => Variant.From(v), int v => Variant.From(v), float v => Variant.From(v),
+        bool v => Variant.From(v), short v => Variant.From(v), int v => Variant.From(v), float v => Variant.From(v),
         double v => Variant.From(v), byte v => Variant.From(v), string v => Variant.From(v), _ => throw new ArgumentException()
     });
     private static DataValue[] Values(object connected, object velocity, object height) =>
@@ -104,6 +104,14 @@ public class OpcUaConnectionTests
         Assert.Equal(new NodeId("node-OperatingMode", 2), present.Remote.OperatingMode);
         Assert.Equal(new NodeId("node-RemoteLinearActual", 2), present.Optional!.RemoteActualLinearSpeed);
         Assert.Equal(new NodeId("node-RemoteAngularActual", 2), present.Optional.RemoteActualAngularSpeed);
+        Assert.Equal(new NodeId("node-RemoteXActual", 2), present.Optional.RemoteActualXSpeed);
+        Assert.Equal(new NodeId("node-RemoteYActual", 2), present.Optional.RemoteActualYSpeed);
+        Assert.Equal(new NodeId("node-RemoteLinearSetpoint", 2), present.Optional.RemoteLinearSpeedSetpoint);
+        Assert.Equal(new NodeId("node-RemoteHasLinearSetpoint", 2), present.Optional.RemoteHasLinearSpeedSetpoint);
+        Assert.Equal(new NodeId("node-RemoteBrand", 2), present.Optional.BrandCode);
+        Assert.Equal(new NodeId("node-RemoteModel", 2), present.Optional.Model);
+        Assert.Equal(new NodeId("node-RemoteSerialNumber", 2), present.Optional.SerialNumber);
+        Assert.Equal(new NodeId("node-RemoteBatterySoc", 2), present.Optional.BatterySoc);
         fake.RemoteKinematicsChildren = [];
         var absent = await OpcUaMapping.ResolveAsync(fake, CancellationToken.None);
         Assert.Null(absent.Optional!.RemoteActualLinearSpeed);
@@ -129,11 +137,38 @@ public class OpcUaConnectionTests
     public async Task Remote_actual_speed_updates_without_control_ownership()
     {
         var fake = new FakeSession();
+        fake.InitialOptionalValues[OpcUaField.BrandCode] = Value((short)7);
+        fake.InitialOptionalValues[OpcUaField.Model] = Value("Model-15");
+        fake.InitialOptionalValues[OpcUaField.SerialNumber] = Value("Serial-123");
+        fake.InitialOptionalValues[OpcUaField.BatterySoc] = Value((short)68);
+        fake.InitialOptionalValues[OpcUaField.RemoteActualLinearSpeed] = Value(450);
+        fake.InitialOptionalValues[OpcUaField.RemoteActualAngularSpeed] = Value(25);
+        fake.InitialOptionalValues[OpcUaField.RemoteActualXSpeed] = Value(-30);
+        fake.InitialOptionalValues[OpcUaField.RemoteActualYSpeed] = Value(120);
+        fake.InitialOptionalValues[OpcUaField.RemoteLinearSpeedSetpoint] = Value(320);
+        fake.InitialOptionalValues[OpcUaField.RemoteHasLinearSpeedSetpoint] = Value(true);
+        fake.InitialOptionalValues[OpcUaField.RemoteAngularSpeedSetpoint] = Value(-10);
+        fake.InitialOptionalValues[OpcUaField.RemoteHasAngularSpeedSetpoint] = Value(false);
+        fake.InitialOptionalValues[OpcUaField.RemoteXSpeedSetpoint] = Value(-25);
+        fake.InitialOptionalValues[OpcUaField.RemoteHasXSpeedSetpoint] = Value(true);
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(fake));
         await connection.ConnectAsync();
         var initial = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
         Assert.False(initial.RemoteControl!.RemoteDriveEnabled);
-        Assert.Null(initial.RemoteActualLinearSpeed);
+        Assert.Equal(68, initial.BatteryPercent);
+        Assert.Equal((short)7, initial.BrandCode);
+        Assert.Equal("Model-15", initial.Model);
+        Assert.Equal("Serial-123", initial.SerialNumber);
+        Assert.Equal(450f, initial.RemoteActualLinearSpeed);
+        Assert.Equal(2.5f, initial.RemoteActualAngularSpeed);
+        Assert.Equal(-30f, initial.RemoteActualXSpeed);
+        Assert.Equal(120f, initial.RemoteActualYSpeed);
+        Assert.Equal(320, initial.RemoteLinearSpeedSetpoint);
+        Assert.True(initial.RemoteHasLinearSpeedSetpoint);
+        Assert.False(initial.RemoteHasAngularSpeedSetpoint);
+        Assert.Equal(-25, initial.RemoteXSpeedSetpoint);
+        Assert.True(initial.RemoteHasXSpeedSetpoint);
+        Assert.Null(initial.RemoteYSpeedSetpoint);
 
         fake.Change(OpcUaField.RemoteActualLinearSpeed, Value(450f));
         var linearUpdate = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
@@ -475,7 +510,17 @@ public class OpcUaConnectionTests
         public ReferenceDescription[] KinematicsChildren { get; set; } = [Child("LinearSpeed", "node-ActualLinearVelocity"), Child("AngularSpeed", "node-ActualAngularVelocity")];
         public ReferenceDescription[] CarrierChildren { get; set; } = [Child("Position", "node-LifterActualHeight")];
         public ReferenceDescription[] RemoteSystemChildren { get; set; } = [Reference("Kinematics", "node-RemoteKinematics"), Reference("Status", "node-RemoteStatus"), Reference("Config", "node-RemoteConfig")];
-        public ReferenceDescription[] RemoteKinematicsChildren { get; set; } = [Child("LinearSpeed", "node-RemoteLinearActual"), Child("AngularSpeed", "node-RemoteAngularActual")];
+        public ReferenceDescription[] RemoteKinematicsChildren { get; set; } = [
+            Child("LinearSpeed", "node-RemoteLinearActual"), Child("AngularSpeed", "node-RemoteAngularActual"),
+            Child("XSpeed", "node-RemoteXActual"), Child("YSpeed", "node-RemoteYActual"),
+            Child("LinearSpeedSetpoint", "node-RemoteLinearSetpoint"), Child("AngularSpeedSetpoint", "node-RemoteAngularSetpoint"),
+            Child("XSpeedSetpoint", "node-RemoteXSetpoint"), Child("YSpeedSetpoint", "node-RemoteYSetpoint"),
+            Child("HasLinearSpeedSetpoint", "node-RemoteHasLinearSetpoint"), Child("HasAngularSpeedSetpoint", "node-RemoteHasAngularSetpoint"),
+            Child("HasXSpeedSetpoint", "node-RemoteHasXSetpoint"), Child("HasYSpeedSetpoint", "node-RemoteHasYSetpoint")];
+        public ReferenceDescription[] RemoteIdentificationChildren { get; set; } = [
+            Child("Brand", "node-RemoteBrand"), Child("Model", "node-RemoteModel"), Child("SerialNumber", "node-RemoteSerialNumber")];
+        public ReferenceDescription[] RemoteBatteryChildren { get; set; } = [Child("SOC", "node-RemoteBatterySoc")];
+        public Dictionary<OpcUaField, DataValue> InitialOptionalValues { get; } = [];
         private static ReferenceDescription Child(string browseName, string id) => new() { BrowseName = new QualifiedName(browseName, 2), NodeId = new NodeId(id, 2) };
             public ReferenceDescription[] RemoteChildren { get; set; } = OpcUaRemoteTestData.Names.Append("Heartbeat").Append("ACAControlRequest").Select(x => Reference(x)).ToArray();
         public List<NodeId> Browsed { get; } = [];
@@ -551,7 +596,9 @@ public class OpcUaConnectionTests
                 node == new NodeId("node-AMRSystemSimulated", 2) ? SystemChildren :
                 node == new NodeId("node-Kinematics", 2) ? KinematicsChildren :
                 node == new NodeId("node-Carrier0", 2) ? CarrierChildren :
-                node == new NodeId("node-AMRSystemRemote", 2) ? RemoteSystemChildren :
+                node == new NodeId("node-AMRSystemRemote", 2) ? [.. RemoteSystemChildren, Reference("Identification", "node-RemoteIdentification"), Reference("Battery", "node-RemoteBattery")] :
+                node == new NodeId("node-RemoteIdentification", 2) ? RemoteIdentificationChildren :
+                node == new NodeId("node-RemoteBattery", 2) ? RemoteBatteryChildren :
                 node == new NodeId("node-RemoteConfig", 2) ? [Reference("KinematicsLimits", "node-RemoteLimits")] :
                 node == new NodeId("node-RemoteLimits", 2) ? RemoteChildren.Where(x => OpcUaRemoteTestData.IsLimit(x.BrowseName.Name)).ToArray() :
                 node == new NodeId("node-RemoteKinematics", 2) ? RemoteKinematicsChildren :
@@ -577,7 +624,8 @@ public class OpcUaConnectionTests
             token.ThrowIfCancellationRequested();
             var optionalCount = nodes.Optional?.Fields.Count() ?? 0;
             return InitialValues.Length == 20 && optionalCount > 0
-                ? [.. InitialValues, .. Enumerable.Repeat(new DataValue(StatusCodes.BadWaitingForInitialData), optionalCount)]
+                ? [.. InitialValues, .. nodes.Optional!.Fields.Select(field => InitialOptionalValues.TryGetValue(field.Field, out var value)
+                    ? value : new DataValue(StatusCodes.BadWaitingForInitialData))]
                 : InitialValues;
         }
         public ValueTask DisposeAsync() { Disposed++; DisposalOrder.Add("session"); return ValueTask.CompletedTask; }

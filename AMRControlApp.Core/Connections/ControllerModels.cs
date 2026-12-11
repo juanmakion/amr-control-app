@@ -46,6 +46,19 @@ public record ControllerTelemetry(double? BatteryPercent = null, ControllerError
     /// <summary>Optional AMRSystemRemote feedback: mm/s and mrad/s.</summary>
     public float? RemoteActualLinearSpeed { get; init; }
     public float? RemoteActualAngularSpeed { get; init; }
+    public float? RemoteActualXSpeed { get; init; }
+    public float? RemoteActualYSpeed { get; init; }
+    public int? RemoteLinearSpeedSetpoint { get; init; }
+    public int? RemoteAngularSpeedSetpoint { get; init; }
+    public int? RemoteXSpeedSetpoint { get; init; }
+    public int? RemoteYSpeedSetpoint { get; init; }
+    public bool? RemoteHasLinearSpeedSetpoint { get; init; }
+    public bool? RemoteHasAngularSpeedSetpoint { get; init; }
+    public bool? RemoteHasXSpeedSetpoint { get; init; }
+    public bool? RemoteHasYSpeedSetpoint { get; init; }
+    public short? BrandCode { get; init; }
+    public string? Model { get; init; }
+    public string? SerialNumber { get; init; }
 
     public void Deconstruct(out double? batteryPercent, out ControllerErrors? errors, out ControllerStatus? status)
     {

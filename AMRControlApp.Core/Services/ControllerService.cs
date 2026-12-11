@@ -359,7 +359,20 @@ public sealed class ControllerService : IAsyncDisposable
                     JoystickOk = telemetry.JoystickOk ?? previous?.JoystickOk,
                     ActualAngularVelocity = telemetry.ActualAngularVelocity ?? previous?.ActualAngularVelocity,
                     RemoteActualLinearSpeed = telemetry.RemoteActualLinearSpeed ?? previous?.RemoteActualLinearSpeed,
-                    RemoteActualAngularSpeed = telemetry.RemoteActualAngularSpeed ?? previous?.RemoteActualAngularSpeed
+                    RemoteActualAngularSpeed = telemetry.RemoteActualAngularSpeed ?? previous?.RemoteActualAngularSpeed,
+                    RemoteActualXSpeed = telemetry.RemoteActualXSpeed ?? previous?.RemoteActualXSpeed,
+                    RemoteActualYSpeed = telemetry.RemoteActualYSpeed ?? previous?.RemoteActualYSpeed,
+                    RemoteLinearSpeedSetpoint = telemetry.RemoteLinearSpeedSetpoint ?? previous?.RemoteLinearSpeedSetpoint,
+                    RemoteAngularSpeedSetpoint = telemetry.RemoteAngularSpeedSetpoint ?? previous?.RemoteAngularSpeedSetpoint,
+                    RemoteXSpeedSetpoint = telemetry.RemoteXSpeedSetpoint ?? previous?.RemoteXSpeedSetpoint,
+                    RemoteYSpeedSetpoint = telemetry.RemoteYSpeedSetpoint ?? previous?.RemoteYSpeedSetpoint,
+                    RemoteHasLinearSpeedSetpoint = telemetry.RemoteHasLinearSpeedSetpoint ?? previous?.RemoteHasLinearSpeedSetpoint,
+                    RemoteHasAngularSpeedSetpoint = telemetry.RemoteHasAngularSpeedSetpoint ?? previous?.RemoteHasAngularSpeedSetpoint,
+                    RemoteHasXSpeedSetpoint = telemetry.RemoteHasXSpeedSetpoint ?? previous?.RemoteHasXSpeedSetpoint,
+                    RemoteHasYSpeedSetpoint = telemetry.RemoteHasYSpeedSetpoint ?? previous?.RemoteHasYSpeedSetpoint,
+                    BrandCode = telemetry.BrandCode ?? previous?.BrandCode,
+                    Model = telemetry.Model ?? previous?.Model,
+                    SerialNumber = telemetry.SerialNumber ?? previous?.SerialNumber
                 };
                 if (telemetry.BatteryPercent is { } battery && telemetry.Errors is { } errors)
                 {

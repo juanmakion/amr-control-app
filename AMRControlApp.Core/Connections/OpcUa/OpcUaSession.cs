@@ -27,13 +27,32 @@ internal sealed record OpcUaRemoteNodeSet(NodeId ControlOwner, NodeId ACAControl
 
 /// <summary>Optional nodes: absent ones are null and never block the connection.</summary>
 internal sealed record OpcUaOptionalNodes(NodeId? SimulationAngularSpeed, NodeId? RemoteActualLinearSpeed,
-    NodeId? RemoteActualAngularSpeed)
+    NodeId? RemoteActualAngularSpeed, NodeId? RemoteActualXSpeed = null, NodeId? RemoteActualYSpeed = null,
+    NodeId? RemoteLinearSpeedSetpoint = null, NodeId? RemoteAngularSpeedSetpoint = null,
+    NodeId? RemoteXSpeedSetpoint = null, NodeId? RemoteYSpeedSetpoint = null,
+    NodeId? RemoteHasLinearSpeedSetpoint = null, NodeId? RemoteHasAngularSpeedSetpoint = null,
+    NodeId? RemoteHasXSpeedSetpoint = null, NodeId? RemoteHasYSpeedSetpoint = null,
+    NodeId? BrandCode = null, NodeId? Model = null, NodeId? SerialNumber = null, NodeId? BatterySoc = null)
 {
     internal IEnumerable<(OpcUaField Field, NodeId Node)> Fields => new (OpcUaField, NodeId?)[]
     {
         (OpcUaField.ActualAngularVelocity, SimulationAngularSpeed),
         (OpcUaField.RemoteActualLinearSpeed, RemoteActualLinearSpeed),
-        (OpcUaField.RemoteActualAngularSpeed, RemoteActualAngularSpeed)
+        (OpcUaField.RemoteActualAngularSpeed, RemoteActualAngularSpeed),
+        (OpcUaField.RemoteActualXSpeed, RemoteActualXSpeed),
+        (OpcUaField.RemoteActualYSpeed, RemoteActualYSpeed),
+        (OpcUaField.RemoteLinearSpeedSetpoint, RemoteLinearSpeedSetpoint),
+        (OpcUaField.RemoteAngularSpeedSetpoint, RemoteAngularSpeedSetpoint),
+        (OpcUaField.RemoteXSpeedSetpoint, RemoteXSpeedSetpoint),
+        (OpcUaField.RemoteYSpeedSetpoint, RemoteYSpeedSetpoint),
+        (OpcUaField.RemoteHasLinearSpeedSetpoint, RemoteHasLinearSpeedSetpoint),
+        (OpcUaField.RemoteHasAngularSpeedSetpoint, RemoteHasAngularSpeedSetpoint),
+        (OpcUaField.RemoteHasXSpeedSetpoint, RemoteHasXSpeedSetpoint),
+        (OpcUaField.RemoteHasYSpeedSetpoint, RemoteHasYSpeedSetpoint),
+        (OpcUaField.BrandCode, BrandCode),
+        (OpcUaField.Model, Model),
+        (OpcUaField.SerialNumber, SerialNumber),
+        (OpcUaField.BatterySoc, BatterySoc)
     }.Where(x => x.Item2 is not null).Select(x => (x.Item1, x.Item2!.Value));
 }
 
@@ -157,15 +176,40 @@ internal static class OpcUaMapping
     private static async Task<OpcUaOptionalNodes?> ResolveOptionalAsync(IOpcUaSession session,
         IReadOnlyList<ReferenceDescription> remoteSystemChildren, NodeId? simAngular, CancellationToken token)
     {
-        NodeId? linear = null, angular = null;
+        NodeId? linear = null, angular = null, x = null, y = null;
+        IReadOnlyList<ReferenceDescription> kinematicsChildren = [];
         if (TryFind(remoteSystemChildren, "Kinematics", session.NamespaceUris) is { } kinematics)
         {
-            var kinematicsChildren = await session.BrowseAsync(kinematics, token);
+            kinematicsChildren = await session.BrowseAsync(kinematics, token);
             linear = TryFind(kinematicsChildren, "LinearSpeed", session.NamespaceUris);
             angular = TryFind(kinematicsChildren, "AngularSpeed", session.NamespaceUris);
+            x = TryFind(kinematicsChildren, "XSpeed", session.NamespaceUris);
+            y = TryFind(kinematicsChildren, "YSpeed", session.NamespaceUris);
         }
-        return simAngular is null && linear is null && angular is null
-            ? null : new OpcUaOptionalNodes(simAngular, linear, angular);
+        IReadOnlyList<ReferenceDescription> identity = [];
+        if (TryFind(remoteSystemChildren, "Identification", session.NamespaceUris) is { } identification)
+            identity = await session.BrowseAsync(identification, token);
+        IReadOnlyList<ReferenceDescription> battery = [];
+        if (TryFind(remoteSystemChildren, "Battery", session.NamespaceUris) is { } batteryNode)
+            battery = await session.BrowseAsync(batteryNode, token);
+        NodeId? FindOptional(IReadOnlyList<ReferenceDescription> children, string name) => TryFind(children, name, session.NamespaceUris);
+        NodeId? setpointLinear = FindOptional(kinematicsChildren, "LinearSpeedSetpoint");
+        NodeId? setpointAngular = FindOptional(kinematicsChildren, "AngularSpeedSetpoint");
+        NodeId? setpointX = FindOptional(kinematicsChildren, "XSpeedSetpoint");
+        NodeId? setpointY = FindOptional(kinematicsChildren, "YSpeedSetpoint");
+        NodeId? hasLinear = FindOptional(kinematicsChildren, "HasLinearSpeedSetpoint");
+        NodeId? hasAngular = FindOptional(kinematicsChildren, "HasAngularSpeedSetpoint");
+        NodeId? hasX = FindOptional(kinematicsChildren, "HasXSpeedSetpoint");
+        NodeId? hasY = FindOptional(kinematicsChildren, "HasYSpeedSetpoint");
+        NodeId? brand = FindOptional(identity, "Brand");
+        NodeId? model = FindOptional(identity, "Model");
+        NodeId? serial = FindOptional(identity, "SerialNumber");
+        NodeId? soc = FindOptional(battery, "SOC");
+        return new NodeId?[] { simAngular, linear, angular, x, y, setpointLinear, setpointAngular, setpointX, setpointY,
+            hasLinear, hasAngular, hasX, hasY, brand, model, serial, soc }.All(node => node is null)
+            ? null
+            : new OpcUaOptionalNodes(simAngular, linear, angular, x, y, setpointLinear, setpointAngular, setpointX,
+                setpointY, hasLinear, hasAngular, hasX, hasY, brand, model, serial, soc);
     }
 
     private static NodeId FindSystem(IReadOnlyList<ReferenceDescription> children, NamespaceTable namespaceUris) =>
@@ -232,6 +276,20 @@ internal static class OpcUaMapping
                 OpcUaField.ActualAngularVelocity => snapshot with { ActualAngularVelocity = Float(value.WrappedValue.AsBoxedObject(), field.ToString()) / 10f },
                 OpcUaField.RemoteActualLinearSpeed => snapshot with { RemoteActualLinearSpeed = Float(value.WrappedValue.AsBoxedObject(), field.ToString()) },
                 OpcUaField.RemoteActualAngularSpeed => snapshot with { RemoteActualAngularSpeed = Float(value.WrappedValue.AsBoxedObject(), field.ToString()) / 10f },
+                OpcUaField.RemoteActualXSpeed => snapshot with { RemoteActualXSpeed = Float(value.WrappedValue.AsBoxedObject(), field.ToString()) },
+                OpcUaField.RemoteActualYSpeed => snapshot with { RemoteActualYSpeed = Float(value.WrappedValue.AsBoxedObject(), field.ToString()) },
+                OpcUaField.RemoteLinearSpeedSetpoint => snapshot with { RemoteLinearSpeedSetpoint = ReadInt32(value, field.ToString()) },
+                OpcUaField.RemoteAngularSpeedSetpoint => snapshot with { RemoteAngularSpeedSetpoint = ReadInt32(value, field.ToString()) },
+                OpcUaField.RemoteXSpeedSetpoint => snapshot with { RemoteXSpeedSetpoint = ReadInt32(value, field.ToString()) },
+                OpcUaField.RemoteYSpeedSetpoint => snapshot with { RemoteYSpeedSetpoint = ReadInt32(value, field.ToString()) },
+                OpcUaField.RemoteHasLinearSpeedSetpoint => snapshot with { RemoteHasLinearSpeedSetpoint = ReadBoolean(value, field.ToString()) },
+                OpcUaField.RemoteHasAngularSpeedSetpoint => snapshot with { RemoteHasAngularSpeedSetpoint = ReadBoolean(value, field.ToString()) },
+                OpcUaField.RemoteHasXSpeedSetpoint => snapshot with { RemoteHasXSpeedSetpoint = ReadBoolean(value, field.ToString()) },
+                OpcUaField.RemoteHasYSpeedSetpoint => snapshot with { RemoteHasYSpeedSetpoint = ReadBoolean(value, field.ToString()) },
+                OpcUaField.BrandCode => snapshot with { BrandCode = ReadInt16(value, "AMRSystemRemote/Identification/Brand") },
+                OpcUaField.Model => snapshot with { Model = ReadString(value, "AMRSystemRemote/Identification/Model") },
+                OpcUaField.SerialNumber => snapshot with { SerialNumber = ReadString(value, "AMRSystemRemote/Identification/SerialNumber") },
+                OpcUaField.BatterySoc => snapshot with { BatteryPercent = ReadBatterySoc(value) },
                 _ => snapshot
             };
         }
@@ -254,6 +312,30 @@ internal static class OpcUaMapping
         if (value.WrappedValue.TryGetValue(out short small)) return small;
         if (value.WrappedValue.TryGetValue(out int number) && number is >= short.MinValue and <= short.MaxValue) return (short)number;
         throw new InvalidDataException($"OPC UA node '{name}' must be a DInt within Int16 range but has type {Describe(value)}.");
+    }
+
+    private static int ReadInt32(DataValue value, string name)
+    {
+        if (!StatusCode.IsGood(value.StatusCode)) throw new InvalidDataException($"OPC UA node '{name}' has non-good status {value.StatusCode}.");
+        if (!value.WrappedValue.TryGetValue(out int result))
+            throw new InvalidDataException($"OPC UA node '{name}' must be an Int32 but has type {Describe(value)}.");
+        return result;
+    }
+
+    private static string ReadString(DataValue value, string name)
+    {
+        if (!StatusCode.IsGood(value.StatusCode)) throw new InvalidDataException($"OPC UA node '{name}' has non-good status {value.StatusCode}.");
+        if (!value.WrappedValue.TryGetValue(out string? result))
+            throw new InvalidDataException($"OPC UA node '{name}' must be a String but has type {Describe(value)}.");
+        return result;
+    }
+
+    private static double ReadBatterySoc(DataValue value)
+    {
+        var soc = ReadInt16(value, "AMRSystemRemote/Battery/SOC");
+        if (soc is < 0 or > 100)
+            throw new InvalidDataException("OPC UA node 'AMRSystemRemote/Battery/SOC' must be between 0 and 100 percent.");
+        return soc;
     }
 
     private static bool ReadBoolean(DataValue value, string name)

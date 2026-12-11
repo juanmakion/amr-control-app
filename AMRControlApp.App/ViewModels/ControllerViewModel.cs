@@ -11,7 +11,7 @@ public partial class ControllerViewModel : ObservableObject
     private double _x, _y;
     private bool _joystickInteracting;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(CanUseDiagnosticJoystick), nameof(LinkText), nameof(IpAddressText), nameof(BatteryText), nameof(LinearVelocityText), nameof(AngularVelocityText), nameof(RemoteActualSpeedText), nameof(RemoteActualLinearSpeedText), nameof(RemoteActualAngularSpeedText), nameof(LifterHeightText), nameof(PlcConnectedText), nameof(RemoteStatusText), nameof(OperatingModeText), nameof(RemoteLinearSpeedText), nameof(RemoteAngularSpeedText), nameof(KinematicLimitsText), nameof(JoystickOkText), nameof(CanRequestControl), nameof(CanReleaseControl), nameof(ControlGranted), nameof(ControlStatusText), nameof(ControlStatusColor), nameof(ControlButtonText), nameof(CanToggleControl), nameof(ProtocolText))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl), nameof(CanUseDiagnosticJoystick), nameof(LinkText), nameof(IpAddressText), nameof(BatteryText), nameof(LinearVelocityText), nameof(AngularVelocityText), nameof(RemoteActualSpeedText), nameof(RemoteActualLinearSpeedText), nameof(RemoteActualAngularSpeedText), nameof(RemoteActualXSpeedText), nameof(RemoteActualYSpeedText), nameof(LifterHeightText), nameof(PlcConnectedText), nameof(RemoteStatusText), nameof(OperatingModeText), nameof(RemoteLinearSpeedText), nameof(RemoteAngularSpeedText), nameof(AcceptedLinearSpeedText), nameof(AcceptedAngularSpeedText), nameof(AcceptedXSpeedText), nameof(AcceptedYSpeedText), nameof(KinematicLimitsText), nameof(JoystickOkText), nameof(CanRequestControl), nameof(CanReleaseControl), nameof(ControlGranted), nameof(ControlStatusText), nameof(ControlStatusColor), nameof(ControlButtonText), nameof(CanToggleControl), nameof(ProtocolText))]
     private LinkState _linkState;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanControl))]
@@ -57,6 +57,19 @@ public partial class ControllerViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(AngularVelocityText))] private float? _actualAngularVelocity;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteActualSpeedText), nameof(RemoteActualLinearSpeedText))] private float? _remoteActualLinearSpeed;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteActualSpeedText), nameof(RemoteActualAngularSpeedText))] private float? _remoteActualAngularSpeed;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteActualSpeedText), nameof(RemoteActualXSpeedText))] private float? _remoteActualXSpeed;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteActualSpeedText), nameof(RemoteActualYSpeedText))] private float? _remoteActualYSpeed;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedLinearSpeedText))] private int? _remoteLinearSpeedSetpoint;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedAngularSpeedText))] private int? _remoteAngularSpeedSetpoint;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedXSpeedText))] private int? _remoteXSpeedSetpoint;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedYSpeedText))] private int? _remoteYSpeedSetpoint;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedLinearSpeedText))] private bool? _remoteHasLinearSpeedSetpoint;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedAngularSpeedText))] private bool? _remoteHasAngularSpeedSetpoint;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedXSpeedText))] private bool? _remoteHasXSpeedSetpoint;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(AcceptedYSpeedText))] private bool? _remoteHasYSpeedSetpoint;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(BrandText))] private short? _brandCode;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ModelText))] private string? _model;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SerialNumberText))] private string? _serialNumber;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(LifterHeightText))] private float? _lifterActualHeightMm;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(PlcConnectedText))] private bool? _plcConnected;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(RemoteLinearSpeedText))] private short? _remoteLinearSpeed;
@@ -72,20 +85,31 @@ public partial class ControllerViewModel : ObservableObject
     private string StaleSuffix => IsOpcUa && LinkState != LinkState.Connected ? " (stale)" : string.Empty;
     public string LinearVelocityText => ActualLinearVelocity is { } value ? $"{value:0.###} mm/s{StaleSuffix}" : "--";
     public string AngularVelocityText => ActualAngularVelocity is { } value ? $"{value:0.###} mrad/s{StaleSuffix}" : "--";
-    public string RemoteActualSpeedText => RemoteActualLinearSpeed is null && RemoteActualAngularSpeed is null ? "--"
-        : $"{RemoteActualLinearSpeed:0.###} mm/s, {RemoteActualAngularSpeed:0.###} mrad/s{StaleSuffix}";
+    public string RemoteActualSpeedText => RemoteActualLinearSpeed is null && RemoteActualAngularSpeed is null &&
+        RemoteActualXSpeed is null && RemoteActualYSpeed is null ? "--"
+        : $"Linear {RemoteActualLinearSpeed:0.###} mm/s, Angular {RemoteActualAngularSpeed:0.###} mrad/s, " +
+          $"X {RemoteActualXSpeed:0.###} mm/s, Y {RemoteActualYSpeed:0.###} mm/s{StaleSuffix}";
     public string RemoteActualLinearSpeedText => RemoteActualLinearSpeed is { } value ? $"{value:0.###} mm/s{StaleSuffix}" : "--";
     public string RemoteActualAngularSpeedText => RemoteActualAngularSpeed is { } value ? $"{value:0.###} mrad/s{StaleSuffix}" : "--";
+    public string RemoteActualXSpeedText => RemoteActualXSpeed is { } value ? $"{value:0.###}{StaleSuffix}" : "--";
+    public string RemoteActualYSpeedText => RemoteActualYSpeed is { } value ? $"{value:0.###}{StaleSuffix}" : "--";
     public string LifterHeightText => LifterActualHeightMm is { } value ? $"{value:0.###} mm{StaleSuffix}" : "--";
     public string PlcConnectedText => PlcConnected is { } value ? (value ? "Yes" : "No") + StaleSuffix : "--";
     public string RemoteLinearSpeedText => RemoteLinearSpeed is { } value ? $"{value} mm/s{StaleSuffix}" : "--";
     public string RemoteAngularSpeedText => RemoteAngularSpeed is { } value ? $"{value} mrad/s{StaleSuffix}" : "--";
+    public string AcceptedLinearSpeedText => RemoteHasLinearSpeedSetpoint == true && RemoteLinearSpeedSetpoint is { } value ? $"{value} mm/s{StaleSuffix}" : "--";
+    public string AcceptedAngularSpeedText => RemoteHasAngularSpeedSetpoint == true && RemoteAngularSpeedSetpoint is { } value ? $"{value / 10.0:0.###} mrad/s{StaleSuffix}" : "--";
+    public string AcceptedXSpeedText => RemoteHasXSpeedSetpoint == true && RemoteXSpeedSetpoint is { } value ? $"{value}{StaleSuffix}" : "--";
+    public string AcceptedYSpeedText => RemoteHasYSpeedSetpoint == true && RemoteYSpeedSetpoint is { } value ? $"{value}{StaleSuffix}" : "--";
     public string JoystickOkText => JoystickOk is { } value ? YesNo(value) + StaleSuffix : "--";
     public string JoystickSequenceText => _service.JoystickCommittedSequence?.ToString() ?? "--";
     public string JoystickDeadmanText => YesNo(_service.JoystickCommittedDeadman);
     public string RequestedLinearSpeedText => RequestedLinearSpeed is { } value ? $"{value} mm/s" : "--";
     public string RequestedAngularSpeedText => RequestedAngularSpeed is { } value ? $"{value} mrad/s" : "--";
     public string LinearExpansionText => IsLinearExpanded ? "v" : ">";
+    public string BrandText => BrandCode is { } code ? $"code {code}" : "--";
+    public string ModelText => string.IsNullOrWhiteSpace(Model) ? "--" : Model.Trim();
+    public string SerialNumberText => string.IsNullOrWhiteSpace(SerialNumber) ? "--" : SerialNumber.Trim();
     public string KinematicLimitsText => KinematicLimits is not { } limits ? "Unavailable" :
         $"Max linear speed: {FormatLimit(limits.MaxLinearSpeed, "mm/s")}\n" +
         $"Max angular speed: {FormatLimit(limits.MaxAngularSpeed, "mrad/s")}\n" +
@@ -105,7 +129,7 @@ public partial class ControllerViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasErrors))] private string _errorsText = string.Empty;
 
     public double BatteryProgress => BatteryPercent / 100.0;
-    public string BatteryText => HasTelemetry ? $"{BatteryPercent:0}%" : IsOpcUa ? "-- (not provided)" : "--";
+    public string BatteryText => HasTelemetry ? $"{BatteryPercent:0}%" : "--";
     public bool BatteryLow => HasTelemetry && BatteryPercent < 20;
     public bool HasErrors => !string.IsNullOrEmpty(ErrorsText);
     public string SpeedText => $"{ActualSpeed / 10.0:0}% | rot {ActualRotation / 10.0:0}%";
@@ -157,6 +181,19 @@ public partial class ControllerViewModel : ObservableObject
         if (t.ActualAngularVelocity is { } angularVelocity) ActualAngularVelocity = angularVelocity;
         if (t.RemoteActualLinearSpeed is { } remoteLinear) RemoteActualLinearSpeed = remoteLinear;
         if (t.RemoteActualAngularSpeed is { } remoteAngular) RemoteActualAngularSpeed = remoteAngular;
+        if (t.RemoteActualXSpeed is { } remoteX) RemoteActualXSpeed = remoteX;
+        if (t.RemoteActualYSpeed is { } remoteY) RemoteActualYSpeed = remoteY;
+        if (t.RemoteLinearSpeedSetpoint is { } linearSetpoint) RemoteLinearSpeedSetpoint = linearSetpoint;
+        if (t.RemoteAngularSpeedSetpoint is { } angularSetpoint) RemoteAngularSpeedSetpoint = angularSetpoint;
+        if (t.RemoteXSpeedSetpoint is { } xSetpoint) RemoteXSpeedSetpoint = xSetpoint;
+        if (t.RemoteYSpeedSetpoint is { } ySetpoint) RemoteYSpeedSetpoint = ySetpoint;
+        if (t.RemoteHasLinearSpeedSetpoint is { } hasLinear) RemoteHasLinearSpeedSetpoint = hasLinear;
+        if (t.RemoteHasAngularSpeedSetpoint is { } hasAngular) RemoteHasAngularSpeedSetpoint = hasAngular;
+        if (t.RemoteHasXSpeedSetpoint is { } hasX) RemoteHasXSpeedSetpoint = hasX;
+        if (t.RemoteHasYSpeedSetpoint is { } hasY) RemoteHasYSpeedSetpoint = hasY;
+        if (t.BrandCode is { } brand) BrandCode = brand;
+        if (t.Model is { } model) Model = model;
+        if (t.SerialNumber is { } serial) SerialNumber = serial;
         if (t.LifterActualHeightMm is { } height) LifterActualHeightMm = height;
         if (t.PlcConnected is { } connected) PlcConnected = connected;
         if (t.RemoteControl is { } remote) RemoteStatus = remote;
@@ -164,10 +201,13 @@ public partial class ControllerViewModel : ObservableObject
         if (t.RemoteAngularSpeed is { } angular) RemoteAngularSpeed = angular;
         if (t.KinematicLimits is { } limits) KinematicLimits = limits;
         if (t.JoystickOk is { } fresh) JoystickOk = fresh;
-        if (t.BatteryPercent is { } battery && t.Errors is not null)
+        if (t.BatteryPercent is { } battery)
         {
             HasTelemetry = true;
             BatteryPercent = battery;
+        }
+        if (t.Errors is { } errors)
+        {
             ErrorsText = string.Join(", ", t.ActiveErrorTexts());
         }
         if (t.Status is { } status)

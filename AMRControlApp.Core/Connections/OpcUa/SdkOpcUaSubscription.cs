@@ -12,7 +12,10 @@ internal enum OpcUaField
     RemoteLinearSpeed, RemoteAngularSpeed,
     MaxLinearSpeed, MaxAngularSpeed, MaxLinearAcceleration, MaxLinearDeceleration,
     MaxAngularAcceleration, MaxAngularDeceleration, JoystickOk,
-    ActualAngularVelocity, RemoteActualLinearSpeed, RemoteActualAngularSpeed
+    ActualAngularVelocity, RemoteActualLinearSpeed, RemoteActualAngularSpeed, RemoteActualXSpeed, RemoteActualYSpeed,
+    RemoteLinearSpeedSetpoint, RemoteAngularSpeedSetpoint, RemoteXSpeedSetpoint, RemoteYSpeedSetpoint,
+    RemoteHasLinearSpeedSetpoint, RemoteHasAngularSpeedSetpoint, RemoteHasXSpeedSetpoint, RemoteHasYSpeedSetpoint,
+    BrandCode, Model, SerialNumber, BatterySoc
 }
 
 internal interface IOpcUaSubscription : IAsyncDisposable { }
