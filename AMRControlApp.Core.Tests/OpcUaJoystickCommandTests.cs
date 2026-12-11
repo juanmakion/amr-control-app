@@ -45,7 +45,6 @@ public class OpcUaJoystickCommandTests
     private static OpcUaConnectionTests.FakeSession Session()
     {
         var session = new OpcUaConnectionTests.FakeSession();
-        session.AddCommandNodes();
         session.InitialValues = [.. session.InitialValues.Take(3), .. OpcUaRemoteTestData.Values(
             OpcUaRemoteTestData.State with { ACAControlActive = true, RemoteDriveEnabled = true })];
         return session;
@@ -80,20 +79,55 @@ public class OpcUaJoystickCommandTests
         await connection.ConnectAsync();
         Assert.Equal(ControllerConnectionState.Connected, connection.State);
         var writes = session.CommandWrites.ToArray();
-        Assert.Equal(new[] { "ACACommandLinearSpeed", "ACACommandAngularSpeed", "ACADeadman", "JoystickHeartbeat" }, writes.Select(x => x.Name));
-        Assert.Equal(new object[] { (short)0, (short)0, false, (int)43 }, writes.Select(x => x.Value));
+        Assert.Equal(new[] { "SetpointLinearSpeed", "HasLinearSpeed", "SetpointAngularSpeed", "HasAngularSpeed", "ACADeadman", "JoystickHeartbeat" }, writes.Select(x => x.Name));
+        Assert.Equal(new object[] { (int)0, true, (int)0, true, false, (int)43 }, writes.Select(x => x.Value));
         Assert.Equal((int)43, connection.JoystickCommittedSequence);
         Assert.False(connection.JoystickCommittedDeadman);
         Assert.Equal(0, timersCreated);
         Assert.Throws<InvalidOperationException>(() => connection.SetJoystickCommand(1, 0, true));
         await connection.SetJoystickPageActiveAsync(true);
         Assert.Equal(1, timersCreated);
-        Assert.Equal(4, session.CommandWrites.Count);
+        Assert.Equal(6, session.CommandWrites.Count);
+    }
+
+    [Fact]
+    public async Task Joystick_writes_dint_setpoints_and_presence_flags_before_deadman_and_heartbeat()
+    {
+        var session = Session();
+        var heartbeat = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.OnHeartbeat = (_, _, _) => { heartbeat.TrySetResult(); return Task.CompletedTask; };
+        var timer = new Timer();
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session),
+            joystickPublisherFactory: transport => new JoystickCommandPublisher(transport, () => timer));
+        await connection.ConnectAsync();
+        await heartbeat.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await connection.SetJoystickPageActiveAsync(true);
+        await connection.RequestControlAsync();
+        connection.SetJoystickCommand(short.MinValue, short.MaxValue, true);
+        timer.Tick();
+        await WaitUntilAsync(() => connection.JoystickCommittedDeadman);
+        var writes = session.CommandWrites.ToArray().TakeLast(6).ToArray();
+        Assert.Equal(new[] { "SetpointLinearSpeed", "HasLinearSpeed", "SetpointAngularSpeed", "HasAngularSpeed", "ACADeadman", "JoystickHeartbeat" }, writes.Select(x => x.Name));
+        Assert.Equal(new object[] { (int)short.MinValue, true, (int)short.MaxValue, true, true, 2 }, writes.Select(x => x.Value));
     }
 
     [Theory]
-    [InlineData("ACACommandLinearSpeed")]
-    [InlineData("ACACommandAngularSpeed")]
+    [InlineData("SetpointLinearSpeed")]
+    [InlineData("SetpointAngularSpeed")]
+    public async Task Int16_setpoint_is_rejected(string name)
+    {
+        var session = Session();
+        session.CommandValues[name] = new DataValue(Variant.From((short)0));
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session));
+        await Assert.ThrowsAsync<InvalidDataException>(() => connection.ConnectAsync());
+        Assert.Empty(session.CommandWrites);
+    }
+
+    [Theory]
+    [InlineData("SetpointLinearSpeed")]
+    [InlineData("SetpointAngularSpeed")]
+    [InlineData("HasLinearSpeed")]
+    [InlineData("HasAngularSpeed")]
     [InlineData("ACADeadman")]
     [InlineData("JoystickHeartbeat")]
     public async Task Connect_fails_closed_when_joystick_node_is_missing(string missing)
@@ -125,7 +159,7 @@ public class OpcUaJoystickCommandTests
         retry.SetResult();
         await WaitUntilAsync(() => connection.State == ControllerConnectionState.Connected);
         var writes = second.CommandWrites.ToArray();
-        Assert.Equal(new object[] { (short)0, (short)0, false, int.MinValue }, writes.Select(x => x.Value));
+        Assert.Equal(new object[] { (int)0, true, (int)0, true, false, int.MinValue }, writes.Select(x => x.Value));
         Assert.Equal(int.MinValue, connection.JoystickCommittedSequence);
         Assert.Equal(0, timersCreated);
         Assert.Throws<InvalidOperationException>(() => connection.SetJoystickCommand(1, 0, true));
@@ -157,7 +191,7 @@ public class OpcUaJoystickCommandTests
         if (deactivate) await connection.SetJoystickPageActiveAsync(false);
         retry.SetResult();
         await WaitUntilAsync(() => connection.State == ControllerConnectionState.Connected);
-        Assert.Equal(new object[] { (short)0, (short)0, false, (int)1 }, second.CommandWrites.Select(x => x.Value));
+        Assert.Equal(new object[] { (int)0, true, (int)0, true, false, (int)1 }, second.CommandWrites.Select(x => x.Value));
         Assert.Equal(deactivate ? 0 : 1, timerCreated);
         Assert.Throws<InvalidOperationException>(() => connection.SetJoystickCommand(1, 0, true));
         secondHeartbeat.Tick();
@@ -170,7 +204,7 @@ public class OpcUaJoystickCommandTests
             connection.SetJoystickCommand(1, 0, true);
             commandTimer.Tick();
             await WaitUntilAsync(() => connection.JoystickCommittedDeadman);
-            Assert.Equal((short)1, second.CommandWrites.ToArray()[4].Value);
+            Assert.Equal((int)1, second.CommandWrites.ToArray()[6].Value);
         }
     }
 
@@ -265,7 +299,7 @@ public class OpcUaJoystickCommandTests
         var late = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         session.OnCommandWrite = (name, _, _) =>
         {
-            if (name == "ACACommandAngularSpeed") { started.TrySetResult(); return late.Task; }
+            if (name == "SetpointAngularSpeed") { started.TrySetResult(); return late.Task; }
             return Task.CompletedTask;
         };
         await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session));
@@ -274,9 +308,9 @@ public class OpcUaJoystickCommandTests
         await connection.DisconnectAsync().WaitAsync(TimeSpan.FromSeconds(5));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect);
         Assert.Equal(ControllerConnectionState.Disconnected, connection.State);
-        Assert.Equal(new[] { "ACACommandLinearSpeed", "ACACommandAngularSpeed" }, session.CommandWrites.Select(x => x.Name));
+        Assert.Equal(new[] { "SetpointLinearSpeed", "HasLinearSpeed", "SetpointAngularSpeed" }, session.CommandWrites.Select(x => x.Name));
         late.SetResult();
-        Assert.Equal(2, session.CommandWrites.Count);
+        Assert.Equal(3, session.CommandWrites.Count);
     }
 
     [Fact]
@@ -284,19 +318,21 @@ public class OpcUaJoystickCommandTests
     {
         var session = Session();
         var late = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        session.OnCommandWrite = (name, _, _) => name == "ACACommandAngularSpeed" ? late.Task : Task.CompletedTask;
+        session.OnCommandWrite = (name, _, _) => name == "SetpointAngularSpeed" ? late.Task : Task.CompletedTask;
         await using var connection = new OpcUaControllerConnection(Settings() with { OpcUaConnectionTimeout = TimeSpan.FromMilliseconds(300) },
             (_, _) => Task.FromResult<IOpcUaSession>(session));
         await Assert.ThrowsAnyAsync<Exception>(() => connection.ConnectAsync());
         Assert.Equal(ControllerConnectionState.Faulted, connection.State);
-        Assert.Equal(new[] { "ACACommandLinearSpeed", "ACACommandAngularSpeed" }, session.CommandWrites.Select(x => x.Name));
+        Assert.Equal(new[] { "SetpointLinearSpeed", "HasLinearSpeed", "SetpointAngularSpeed" }, session.CommandWrites.Select(x => x.Name));
         late.SetResult();
-        Assert.Equal(2, session.CommandWrites.Count);
+        Assert.Equal(3, session.CommandWrites.Count);
     }
 
     [Theory]
-    [InlineData("ACACommandLinearSpeed")]
-    [InlineData("ACACommandAngularSpeed")]
+    [InlineData("SetpointLinearSpeed")]
+    [InlineData("SetpointAngularSpeed")]
+    [InlineData("HasLinearSpeed")]
+    [InlineData("HasAngularSpeed")]
     [InlineData("ACADeadman")]
     [InlineData("JoystickHeartbeat")]
     public async Task Invalid_command_type_or_quality_fails_before_any_write(string name)
@@ -348,7 +384,7 @@ public class OpcUaJoystickCommandTests
         await service.ReleaseControlAsync();
         Assert.False(service.JoystickCommittedDeadman);
         var writes = session.CommandWrites.ToArray();
-        Assert.Equal(new[] { "ACACommandLinearSpeed", "ACACommandAngularSpeed", "ACADeadman", "JoystickHeartbeat" }, writes.Take(4).Select(x => x.Name));
+        Assert.Equal(new[] { "SetpointLinearSpeed", "HasLinearSpeed", "SetpointAngularSpeed", "HasAngularSpeed", "ACADeadman", "JoystickHeartbeat" }, writes.Take(6).Select(x => x.Name));
         Assert.Equal(false, writes[^2].Value);
         var releaseIndex = order.LastIndexOf("release");
         Assert.Equal("JoystickHeartbeat", order[releaseIndex - 1]);
@@ -410,8 +446,10 @@ public class OpcUaJoystickCommandTests
     }
 
     [Theory]
-    [InlineData("ACACommandLinearSpeed")]
-    [InlineData("ACACommandAngularSpeed")]
+    [InlineData("SetpointLinearSpeed")]
+    [InlineData("SetpointAngularSpeed")]
+    [InlineData("HasLinearSpeed")]
+    [InlineData("HasAngularSpeed")]
     [InlineData("ACADeadman")]
     public async Task Precommit_failure_attempts_stop_on_same_session(string failingNode)
     {
@@ -432,14 +470,16 @@ public class OpcUaJoystickCommandTests
         await WaitUntilAsync(() => connection.JoystickCommandError is not null && connection.JoystickCommittedSequence == 2);
         Assert.Equal(ControllerConnectionState.Connected, connection.State);
         var writes = session.CommandWrites.ToArray();
-        Assert.Equal(new[] { "ACACommandLinearSpeed", "ACACommandAngularSpeed", "ACADeadman", "JoystickHeartbeat" }, writes.TakeLast(4).Select(x => x.Name));
+        Assert.Equal(new[] { "SetpointLinearSpeed", "HasLinearSpeed", "SetpointAngularSpeed", "HasAngularSpeed", "ACADeadman", "JoystickHeartbeat" }, writes.TakeLast(6).Select(x => x.Name));
         Assert.Equal(false, writes[^2].Value);
         Assert.Throws<InvalidOperationException>(() => connection.SetJoystickCommand(10, 0, true));
     }
 
     [Theory]
-    [InlineData("ACACommandLinearSpeed")]
-    [InlineData("ACACommandAngularSpeed")]
+    [InlineData("SetpointLinearSpeed")]
+    [InlineData("SetpointAngularSpeed")]
+    [InlineData("HasLinearSpeed")]
+    [InlineData("HasAngularSpeed")]
     [InlineData("ACADeadman")]
     [InlineData("JoystickHeartbeat")]
     public async Task Timed_out_inflight_write_invalidates_session_without_overlapping_stop(string blockedNode)
@@ -466,7 +506,7 @@ public class OpcUaJoystickCommandTests
         await WaitUntilAsync(() => connection.State == ControllerConnectionState.Reconnecting);
         var writesAtLoss = session.CommandWrites.ToArray();
         Assert.Equal(blockedNode, writesAtLoss[^1].Name);
-        Assert.Equal(baseline + Array.IndexOf(new[] { "ACACommandLinearSpeed", "ACACommandAngularSpeed", "ACADeadman", "JoystickHeartbeat" }, blockedNode) + 1, writesAtLoss.Length);
+        Assert.Equal(baseline + Array.IndexOf(new[] { "SetpointLinearSpeed", "HasLinearSpeed", "SetpointAngularSpeed", "HasAngularSpeed", "ACADeadman", "JoystickHeartbeat" }, blockedNode) + 1, writesAtLoss.Length);
         await WaitUntilAsync(() => session.Disposed == 1);
         lateCompletion.SetResult();
         await Assert.ThrowsAsync<InvalidOperationException>(() => connection.RequestControlAsync());
@@ -488,7 +528,7 @@ public class OpcUaJoystickCommandTests
         await connection.SetJoystickPageActiveAsync(true); await connection.RequestControlAsync();
         session.OnCommandWrite = (name, _, _) =>
         {
-            if (name != "ACACommandLinearSpeed") return Task.CompletedTask;
+            if (name != "SetpointLinearSpeed") return Task.CompletedTask;
             started.TrySetResult(); return lateCompletion.Task;
         };
         connection.SetJoystickCommand(50, 0, true); timer.Tick();
@@ -497,7 +537,7 @@ public class OpcUaJoystickCommandTests
         Assert.Equal(ControllerConnectionState.Reconnecting, connection.State);
         await WaitUntilAsync(() => session.Disposed == 1);
         var writes = session.CommandWrites.ToArray();
-        Assert.Equal("ACACommandLinearSpeed", writes[^1].Name);
+        Assert.Equal("SetpointLinearSpeed", writes[^1].Name);
         lateCompletion.SetException(new IOException("late failure"));
         Assert.Equal(writes, session.CommandWrites.ToArray());
     }
@@ -594,8 +634,8 @@ public class OpcUaJoystickCommandTests
         await connection.SetJoystickPageActiveAsync(false);
         next.TrySetResult(second);
         await WaitUntilAsync(() => connection.State == ControllerConnectionState.Connected);
-        await WaitUntilAsync(() => second.CommandWrites.Count == 4);
-        Assert.Equal(false, second.CommandWrites.ToArray()[2].Value);
+        await WaitUntilAsync(() => second.CommandWrites.Count == 6);
+        Assert.Equal(false, second.CommandWrites.ToArray()[4].Value);
         Assert.Throws<InvalidOperationException>(() => connection.SetJoystickCommand(1, 0, true));
     }
 
@@ -629,7 +669,7 @@ public class OpcUaJoystickCommandTests
         var block = 1;
         session.OnCommandWrite = async (name, _, token) =>
         {
-            if (name == "ACACommandLinearSpeed" && Interlocked.Exchange(ref block, 0) == 1)
+            if (name == "SetpointLinearSpeed" && Interlocked.Exchange(ref block, 0) == 1)
             { stopStarted.TrySetResult(); await allowStop.Task.WaitAsync(token); }
         };
         var release = connection.ReleaseControlAsync();

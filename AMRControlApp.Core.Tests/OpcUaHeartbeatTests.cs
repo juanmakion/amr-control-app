@@ -52,7 +52,7 @@ public class OpcUaHeartbeatTests
     {
         var first = new OpcUaConnectionTests.FakeSession();
         var second = new OpcUaConnectionTests.FakeSession();
-        second.RemoteChildren.Single(x => x.BrowseName.Name == "Heartbeat").NodeId = new NodeId("new-heartbeat", 7);
+        second.RemoteChildren.Single(x => OpcUaRemoteTestData.Key(x) == "Heartbeat").NodeId = new NodeId("new-heartbeat", 7);
         var writes = Channel.CreateUnbounded<(string Session, NodeId Node, int Value)>();
         var pendingWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         first.OnHeartbeat = async (node, value, token) =>

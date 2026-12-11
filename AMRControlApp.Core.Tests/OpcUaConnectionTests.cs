@@ -446,6 +446,7 @@ public class OpcUaConnectionTests
 
     internal sealed class FakeSession : IOpcUaSession
     {
+        public FakeSession() => AddCommandNodes();
         public NamespaceTable NamespaceUris { get; } = new();
         public ReferenceDescription[] Root { get; set; } = [Reference("AMRSimulation"), Reference("AMRRemoteControl")];
         public ReferenceDescription[] Children { get; set; } = [Reference("Communication", "node-SimCommunication"), Reference("AMRSystemSimulated")];
@@ -459,8 +460,10 @@ public class OpcUaConnectionTests
         public List<NodeId> Browsed { get; } = [];
         public Dictionary<string, DataValue> CommandValues { get; } = new()
         {
-            ["ACACommandLinearSpeed"] = new(Variant.From((short)0)),
-            ["ACACommandAngularSpeed"] = new(Variant.From((short)0)),
+            ["SetpointLinearSpeed"] = new(Variant.From(0)),
+            ["SetpointAngularSpeed"] = new(Variant.From(0)),
+            ["HasLinearSpeed"] = new(Variant.From(false)),
+            ["HasAngularSpeed"] = new(Variant.From(false)),
             ["ACADeadman"] = new(Variant.From(false)),
             ["JoystickHeartbeat"] = new(Variant.From((int)0))
         };
@@ -519,7 +522,9 @@ public class OpcUaConnectionTests
             token.ThrowIfCancellationRequested();
             Browsed.Add(node);
             return Task.FromResult<IReadOnlyList<ReferenceDescription>>(node == new NodeId("ServerInterfaces", 3) ? Root :
-                node == new NodeId("node-AMRRemoteControl", 2) ? RemoteChildren.Where(x => !OpcUaRemoteTestData.IsCommunication(x.BrowseName.Name) && !OpcUaRemoteTestData.IsJoystickReference(x) && x.BrowseName.Name != "OperatingMode" && !OpcUaRemoteTestData.IsLimit(x.BrowseName.Name)).Append(Reference("AMRSystemRemote")).Append(Reference("Communication")).Append(Reference("JoystickCommunication")).ToArray() :
+                node == new NodeId("node-AMRRemoteControl", 2) ? RemoteChildren.Where(x => !OpcUaRemoteTestData.IsCommunication(x.BrowseName.Name) && !OpcUaRemoteTestData.IsJoystickReference(x) && x.BrowseName.Name != "OperatingMode" && !OpcUaRemoteTestData.IsLimit(x.BrowseName.Name) && !IsSetpoint(x)).Append(Reference("AMRSystemRemote")).Append(Reference("Communication")).Append(Reference("JoystickCommunication")).Append(Reference("SetpointsRemote")).ToArray() :
+                node == new NodeId("node-SetpointsRemote", 2) ? [Child("Kinematics", "node-SetpointKinematics")] :
+                node == new NodeId("node-SetpointKinematics", 2) ? RemoteChildren.Where(IsSetpoint).Select(x => Child(x.BrowseName.Name switch { "SetpointLinearSpeed" => "LinearSpeed", "SetpointAngularSpeed" => "AngularSpeed", var name => name! }, "node-" + x.BrowseName.Name)).ToArray() :
                 node == new NodeId("node-JoystickCommunication", 2) ? RemoteChildren.Where(OpcUaRemoteTestData.IsJoystickReference).ToArray() :
                 node == new NodeId("node-SimCommunication", 2) ? SimCommunicationChildren :
                 node == new NodeId("node-AMRSystemSimulated", 2) ? SystemChildren :
@@ -532,6 +537,7 @@ public class OpcUaConnectionTests
                 node == new NodeId("node-RemoteStatus", 2) ? RemoteChildren.Where(x => x.BrowseName.Name == "OperatingMode").Select(x => new ReferenceDescription { BrowseName = new QualifiedName("OperationMode", 2), NodeId = x.NodeId }).ToArray() :
                 node == new NodeId("node-Communication", 2) ? RemoteChildren.Where(x => OpcUaRemoteTestData.IsCommunication(x.BrowseName.Name) && !OpcUaRemoteTestData.IsJoystickReference(x)).ToArray() : Children);
         }
+        private static bool IsSetpoint(ReferenceDescription reference) => reference.BrowseName.Name is "SetpointLinearSpeed" or "SetpointAngularSpeed" or "HasLinearSpeed" or "HasAngularSpeed";
         public Task WriteHeartbeatAsync(NodeId node, int value, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();

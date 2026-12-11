@@ -144,23 +144,36 @@ public sealed partial class OpcUaControllerConnection
             NodeId Find(string name) => OpcUaMapping.Find(children, name, epoch.Session.NamespaceUris);
             var joystickCommunication = Find("JoystickCommunication");
             var joystickChildren = await epoch.Session.BrowseAsync(joystickCommunication, timeout.Token);
-            var linear = Find("ACACommandLinearSpeed");
-            var angular = Find("ACACommandAngularSpeed");
+            var setpoints = Find("SetpointsRemote");
+            var setpointsChildren = await epoch.Session.BrowseAsync(setpoints, timeout.Token);
+            var kinematics = OpcUaMapping.Find(setpointsChildren, "Kinematics", epoch.Session.NamespaceUris, "SetpointsRemote/Kinematics");
+            var kinematicsChildren = await epoch.Session.BrowseAsync(kinematics, timeout.Token);
+            NodeId FindSetpoint(string name) => OpcUaMapping.Find(kinematicsChildren, name, epoch.Session.NamespaceUris, $"SetpointsRemote/Kinematics/{name}");
+            var linear = FindSetpoint("LinearSpeed");
+            var angular = FindSetpoint("AngularSpeed");
+            var hasLinear = FindSetpoint("HasLinearSpeed");
+            var hasAngular = FindSetpoint("HasAngularSpeed");
             var deadman = Find("ACADeadman");
             var sequenceNode = OpcUaMapping.Find(joystickChildren, "Heartbeat", epoch.Session.NamespaceUris, "JoystickCommunication/Heartbeat");
             var linearValue = await epoch.Session.ReadCommandValueAsync(linear, timeout.Token);
             var angularValue = await epoch.Session.ReadCommandValueAsync(angular, timeout.Token);
+            var hasLinearValue = await epoch.Session.ReadCommandValueAsync(hasLinear, timeout.Token);
+            var hasAngularValue = await epoch.Session.ReadCommandValueAsync(hasAngular, timeout.Token);
             var deadmanValue = await epoch.Session.ReadCommandValueAsync(deadman, timeout.Token);
             var value = await epoch.Session.ReadCommandValueAsync(sequenceNode, timeout.Token);
-            if (!StatusCode.IsGood(linearValue.StatusCode) || !linearValue.WrappedValue.TryGetValue(out short _))
-                throw new InvalidDataException("OPC UA ACACommandLinearSpeed must be a good Int16.");
-            if (!StatusCode.IsGood(angularValue.StatusCode) || !angularValue.WrappedValue.TryGetValue(out short _))
-                throw new InvalidDataException("OPC UA ACACommandAngularSpeed must be a good Int16.");
+            if (!StatusCode.IsGood(linearValue.StatusCode) || !linearValue.WrappedValue.TryGetValue(out int _))
+                throw new InvalidDataException("OPC UA SetpointsRemote/Kinematics/LinearSpeed must be a good Int32.");
+            if (!StatusCode.IsGood(angularValue.StatusCode) || !angularValue.WrappedValue.TryGetValue(out int _))
+                throw new InvalidDataException("OPC UA SetpointsRemote/Kinematics/AngularSpeed must be a good Int32.");
+            if (!StatusCode.IsGood(hasLinearValue.StatusCode) || !hasLinearValue.WrappedValue.TryGetValue(out bool _))
+                throw new InvalidDataException("OPC UA SetpointsRemote/Kinematics/HasLinearSpeed must be a good Boolean.");
+            if (!StatusCode.IsGood(hasAngularValue.StatusCode) || !hasAngularValue.WrappedValue.TryGetValue(out bool _))
+                throw new InvalidDataException("OPC UA SetpointsRemote/Kinematics/HasAngularSpeed must be a good Boolean.");
             if (!StatusCode.IsGood(deadmanValue.StatusCode) || !deadmanValue.WrappedValue.TryGetValue(out bool _))
                 throw new InvalidDataException("OPC UA ACADeadman must be a good Boolean.");
             if (!StatusCode.IsGood(value.StatusCode) || !value.WrappedValue.TryGetValue(out int sequence))
                 throw new InvalidDataException("OPC UA JoystickCommunication/Heartbeat must be a good Int32.");
-            var transport = new JoystickTransport(this, run, epoch, linear, angular, deadman, sequenceNode);
+            var transport = new JoystickTransport(this, run, epoch, linear, angular, hasLinear, hasAngular, deadman, sequenceNode);
             var publisher = _joystickPublisherFactory(transport);
             publisher.DiagnosticsChanged += () => JoystickDiagnosticsChanged?.Invoke();
             lock (_sync)
@@ -275,11 +288,19 @@ public sealed partial class OpcUaControllerConnection
     }
 
     private sealed class JoystickTransport(OpcUaControllerConnection owner, Run run, Epoch epoch,
-        NodeId linear, NodeId angular, NodeId deadman, NodeId sequence) : IJoystickCommandTransport, IJoystickGuardedCommitTransport
+        NodeId linear, NodeId angular, NodeId hasLinear, NodeId hasAngular, NodeId deadman, NodeId sequence) : IJoystickCommandTransport, IJoystickGuardedCommitTransport
     {
         internal NodeId Sequence => sequence;
-        public Task WriteLinearAsync(short value, CancellationToken token) => WriteAsync(linear, Variant.From(value), token);
-        public Task WriteAngularAsync(short value, CancellationToken token) => WriteAsync(angular, Variant.From(value), token);
+        public async Task WriteLinearAsync(short value, CancellationToken token)
+        {
+            await WriteAsync(linear, Variant.From((int)value), token);
+            await WriteAsync(hasLinear, Variant.From(true), token);
+        }
+        public async Task WriteAngularAsync(short value, CancellationToken token)
+        {
+            await WriteAsync(angular, Variant.From((int)value), token);
+            await WriteAsync(hasAngular, Variant.From(true), token);
+        }
         public Task WriteDeadmanAsync(bool value, CancellationToken token) => WriteAsync(deadman, Variant.From(value), token);
         public async Task WriteSequenceAsync(int value, CancellationToken token)
         {

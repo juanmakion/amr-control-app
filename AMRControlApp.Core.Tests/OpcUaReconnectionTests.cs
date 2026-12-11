@@ -114,7 +114,12 @@ public class OpcUaReconnectionTests
         (await delay.NextAsync()).Release();
         var snapshot = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.Equal((false, 31f, 42f), (snapshot.PlcConnected, snapshot.ActualLinearVelocity, snapshot.LifterActualHeightMm));
-        Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), second.TelemetryId, second.Id("Communication"), second.RemoteId, second.RemoteNodeId("Communication") }, second.Browsed);
+        Assert.Equal(new[] { new NodeId("ServerInterfaces", 3), second.TelemetryId, second.Id("Communication"),
+            second.Id("AMRSystemSimulated"), second.Id("Kinematics"), second.Id("Carrier0"), second.RemoteId,
+            second.RemoteNodeId("AMRSystemRemote"), second.RemoteNodeId("Status"), second.RemoteNodeId("Config"),
+            second.RemoteNodeId("KinematicsLimits"), second.RemoteNodeId("Communication"), second.RemoteNodeId("JoystickCommunication"),
+            new NodeId("ServerInterfaces", 3), second.RemoteId, second.RemoteNodeId("JoystickCommunication"),
+            second.RemoteNodeId("SetpointsRemote"), second.RemoteNodeId("SetpointKinematics") }, second.Browsed);
         Assert.Equal(new OpcUaNodeSet(second.Id("Ok"), second.Id("ActualLinearVelocity"), second.Id("LifterActualHeight"),
             OpcUaRemoteTestData.Nodes(second.RemoteNodeId)), second.Nodes);
         Assert.Equal(second.RemoteState, snapshot.RemoteControl);
@@ -452,12 +457,17 @@ public class OpcUaReconnectionTests
             if (node == RemoteNodeId("KinematicsLimits")) return OpcUaRemoteTestData.Names.Where(OpcUaRemoteTestData.IsLimit).Select(field => new ReferenceDescription { BrowseName = new QualifiedName(field, 5), NodeId = RemoteNodeId(field) }).ToArray();
             if (node == RemoteNodeId("Status")) return [new ReferenceDescription { BrowseName = new QualifiedName("OperationMode", 5), NodeId = RemoteNodeId("OperatingMode") }];
             if (node == RemoteNodeId("JoystickCommunication"))
-                return OpcUaRemoteTestData.Names.Where(OpcUaRemoteTestData.IsJoystick).Select(field => new ReferenceDescription
+                return OpcUaRemoteTestData.Names.Append("JoystickHeartbeat").Where(OpcUaRemoteTestData.IsJoystick).Select(field => new ReferenceDescription
                 { BrowseName = new QualifiedName(OpcUaRemoteTestData.BrowseName(field), 5), NodeId = RemoteNodeId(field) }).ToArray();
+            if (node == RemoteNodeId("SetpointsRemote"))
+                return [new ReferenceDescription { BrowseName = new QualifiedName("Kinematics", 5), NodeId = RemoteNodeId("SetpointKinematics") }];
+            if (node == RemoteNodeId("SetpointKinematics"))
+                return new[] { "LinearSpeed", "AngularSpeed", "HasLinearSpeed", "HasAngularSpeed" }.Select(field => new ReferenceDescription
+                { BrowseName = new QualifiedName(field, 5), NodeId = RemoteNodeId("Setpoint" + field) }).ToArray();
             if (node == RemoteId)
             {
                 await WaitStageAsync("remote-browse", token);
-                return OpcUaRemoteTestData.Names.Append("Heartbeat").Append("ACAControlRequest").Where(x => !OpcUaRemoteTestData.IsCommunication(x) && !OpcUaRemoteTestData.IsJoystick(x) && x != "OperatingMode" && !OpcUaRemoteTestData.IsLimit(x)).Append("AMRSystemRemote").Append("Communication").Append("JoystickCommunication").Select(field => new ReferenceDescription
+                return OpcUaRemoteTestData.Names.Append("Heartbeat").Append("ACAControlRequest").Where(x => !OpcUaRemoteTestData.IsCommunication(x) && !OpcUaRemoteTestData.IsJoystick(x) && x != "OperatingMode" && !OpcUaRemoteTestData.IsLimit(x)).Append("AMRSystemRemote").Append("Communication").Append("JoystickCommunication").Append("SetpointsRemote").Append("ACADeadman").Select(field => new ReferenceDescription
                 { BrowseName = new QualifiedName(field, 5), NodeId = RemoteNodeId(field) }).ToArray();
             }
             if (node == Id("Communication")) return [Reference("Ok")];
@@ -484,6 +494,18 @@ public class OpcUaReconnectionTests
             return Task.CompletedTask;
         }
         public Task WriteControlRequestAsync(NodeId node, bool value, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }
+        public Task<DataValue> ReadCommandValueAsync(NodeId node, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var value = node == RemoteNodeId("ACADeadman") || node == RemoteNodeId("SetpointHasLinearSpeed") || node == RemoteNodeId("SetpointHasAngularSpeed")
+                ? new DataValue(Variant.From(false)) : new DataValue(Variant.From(0));
+            return Task.FromResult(value);
+        }
+        public Task WriteCommandValueAsync(NodeId node, Variant value, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             return Task.CompletedTask;

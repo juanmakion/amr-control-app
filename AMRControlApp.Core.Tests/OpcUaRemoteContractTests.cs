@@ -251,7 +251,13 @@ internal static class OpcUaRemoteTestData
     internal static ReferenceDescription Tag(ReferenceDescription reference, string key) { if (IsJoystick(key)) Keys.Add(reference, key); return reference; }
     internal static bool IsJoystickReference(ReferenceDescription reference) => Keys.TryGetValue(reference, out _);
     internal static string Key(ReferenceDescription reference) => Keys.TryGetValue(reference, out var key) ? key : reference.BrowseName.Name;
-    internal static string DisplayName(string key) => OpcUaRemoteTestData.IsLimit(key) ? $"AMRSystemRemote/Config/KinematicsLimits/{key}" : key == "JoystickHeartbeat" ? "JoystickCommunication/Heartbeat" : key == "OperatingMode" ? "AMRSystemRemote/Status/OperationMode" : key;
+    internal static string DisplayName(string key) => OpcUaRemoteTestData.IsLimit(key) ? $"AMRSystemRemote/Config/KinematicsLimits/{key}" : key == "JoystickHeartbeat" ? "JoystickCommunication/Heartbeat" : key == "OperatingMode" ? "AMRSystemRemote/Status/OperationMode" : key switch
+    {
+        "SetpointLinearSpeed" => "SetpointsRemote/Kinematics/LinearSpeed",
+        "SetpointAngularSpeed" => "SetpointsRemote/Kinematics/AngularSpeed",
+        "HasLinearSpeed" or "HasAngularSpeed" => $"SetpointsRemote/Kinematics/{key}",
+        _ => key
+    };
     internal static string BrowseName(string name) => name == "JoystickHeartbeat" ? "Heartbeat" : name.StartsWith("JoystickCommunication/") ? name["JoystickCommunication/".Length..] : name;
     internal static readonly string[] Names = ["ControlOwner", "ACAControlAccepted", "ACAControlActive",
         "Ok", "RemoteDriveEnabled", "SafetyOk", "OperatingMode", "RemoteFault",

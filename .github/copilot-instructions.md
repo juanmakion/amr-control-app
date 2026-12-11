@@ -32,14 +32,14 @@ Raíz `ns=3;s=ServerInterfaces`; se resuelve por BrowseName (no hay NodeIds fijo
 - `AMRRemoteControl/JoystickCommunication/{Heartbeat, Ok, Timeout}`: Heartbeat DInt (+1 por ciclo de comando, wrap libre), Ok Bool (PLC), Timeout 500 ms.
 - `AMRSimulation/Communication/{Heartbeat, Timeout, Ok}`: la app lee `Ok` y `AMRSystemSimulated` (AMR_System): `Kinematics/{LinearSpeed mm/s, AngularSpeed 0,1 mrad/s}`, `Carrier0/Position` mm, todo DInt. No existe el nodo `Connected`.
 - `AMRRemoteControl/AMRSystemRemote` (AMR_System, solo lectura): `Status/OperationMode` (Byte) es OBLIGATORIO (ya no existe `OperatingMode` en la raíz); `Kinematics/LinearSpeed|AngularSpeed` son OPCIONALES y se ignoran si faltan (`OpcUaOptionalNodes`, añadidos tras los 20 campos de `Fields`).
-- Sin cambios: `ACAControlRequest/Accepted/Active`, `ControlOwner`, `RemoteDriveEnabled`, `SafetyOk`, `RemoteFault`, `ACACommandLinearSpeed/AngularSpeed`, `ACADeadman`, `RemoteLinearSpeed/AngularSpeed`, límites `Max*` (obligatorios; se buscan en `AMRSystemRemote/Config/KinematicsLimits`, luego `AMRSystemRemote/KinematicsLimits`, `AMRRemoteControl/[Config/]KinematicsLimits` y la raíz; DInt, se aceptan si caben en Int16).
+- `SetpointsRemote/Kinematics/{LinearSpeed, AngularSpeed}` son DInt (mm/s y 0,1 mrad/s); sus `HasLinearSpeed` y `HasAngularSpeed` son Bool y se escriben a `true` en cada ciclo, también en la parada con consignas cero.
+- Sin cambios: `ACAControlRequest/Accepted/Active`, `ControlOwner`, `RemoteDriveEnabled`, `SafetyOk`, `RemoteFault`, `ACADeadman`, `RemoteLinearSpeed/AngularSpeed`, límites `Max*` (obligatorios; se buscan en `AMRSystemRemote/Config/KinematicsLimits`, luego `AMRSystemRemote/KinematicsLimits`, `AMRRemoteControl/[Config/]KinematicsLimits` y la raíz; DInt, se aceptan si caben en Int16).
 - El PLC aplica velocidades solo con `RemoteDriveEnabled` AND `ACADeadman` AND `JoystickCommunication/Ok`.
 - Intervalos de la app (100 ms) muy por debajo del timeout PLC (500 ms); mantenerlo.
 - Nombres obsoletos que no deben reaparecer: `ACAHeartbeat`, `ACACommunicationOk`, `ACACommandSequence`, `ACACommandFresh`, `GatewayHeartbeat`, `GatewayAvailable`, `Connected`.
 
 ## Trampas conocidas
-- Había ~47 tests fallando antes de estos cambios; hoy en el filtro OpcUa/Joystick fallan 42 por el fake (`"required node 'ACACommandLinearSpeed' was not found"`: falta llamar a `AddCommandNodes()`) y uno TCP por timeout. Comparar siempre contra esa línea base.
-- En los fakes, `CommandValues` usa el nombre como BrowseName y como NodeId (`"node-"+name`); el heartbeat del joystick se registra como `JoystickHeartbeat` (BrowseName real `Heartbeat` bajo `JoystickCommunication`) para no chocar con `Communication/Heartbeat`. Ver `OpcUaRemoteTestData.BrowseName/Key`.
+- En los fakes, las consignas usan las claves `SetpointLinearSpeed` y `SetpointAngularSpeed` para distinguirlas de los nodos de velocidad real; el heartbeat del joystick se registra como `JoystickHeartbeat` (BrowseName real `Heartbeat` bajo `JoystickCommunication`) para no chocar con `Communication/Heartbeat`. Ver `OpcUaRemoteTestData.BrowseName/Key`.
 - `JoystickCommunication/Ok` puede llegar con estado no bueno al inicio (PLC sin valor): se tolera como `null`; el tipo erróneo sigue siendo error.
 - Windows con CRLF (`core.autocrlf`): al editar por script conservar los saltos de línea; `git push` escribe en stderr aunque tenga éxito (verificar con `git rev-parse origin/dev`).
 - `grep` sobre todo el repo puede agotar tiempo; usar `git grep`.
