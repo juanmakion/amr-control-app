@@ -1,6 +1,7 @@
 using KionController.Core.Connections;
 using KionController.Core.Connections.OpcUa;
 using KionController.Core.Services;
+using KionController.App.ViewModels;
 using Opc.Ua;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -108,7 +109,50 @@ public class OpcUaJoystickCommandTests
         await WaitUntilAsync(() => connection.JoystickCommittedDeadman);
         var writes = session.CommandWrites.ToArray().TakeLast(6).ToArray();
         Assert.Equal(new[] { "SetpointLinearSpeed", "HasLinearSpeed", "SetpointAngularSpeed", "HasAngularSpeed", "ACADeadman", "JoystickHeartbeat" }, writes.Select(x => x.Name));
-        Assert.Equal(new object[] { (int)short.MinValue, true, (int)short.MaxValue, true, true, 2 }, writes.Select(x => x.Value));
+        Assert.Equal(new object[] { (int)short.MinValue, true, (int)short.MaxValue * 10, true, true, 2 }, writes.Select(x => x.Value));
+    }
+
+    [Theory]
+    [InlineData(100, 10000)]
+    [InlineData(-100, -10000)]
+    [InlineData(50, 5000)]
+    [InlineData(0, 0)]
+    public async Task Angular_limit_in_milliradians_is_written_in_tenths_and_round_trips_to_feedback(double percent, int expectedRaw)
+    {
+        var session = Session();
+        session.InitialValues[14] = new DataValue(Variant.From(1000));
+        var heartbeat = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.OnHeartbeat = (_, _, _) => { heartbeat.TrySetResult(); return Task.CompletedTask; };
+        var timer = new Timer();
+        await using var connection = new OpcUaControllerConnection(Settings(), (_, _) => Task.FromResult<IOpcUaSession>(session),
+            joystickPublisherFactory: transport => new JoystickCommandPublisher(transport, () => timer));
+        await connection.ConnectAsync();
+        var initial = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync());
+        var requested = JoystickMath.RequestedSpeed(percent, 100, initial.KinematicLimits!.MaxAngularSpeed)!.Value;
+        await heartbeat.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await connection.SetJoystickPageActiveAsync(true);
+        await connection.RequestControlAsync();
+        connection.SetJoystickCommand(0, requested, true);
+        timer.Tick();
+        await WaitUntilAsync(() => connection.JoystickCommittedDeadman);
+        var writtenRaw = Assert.IsType<int>(session.CommandWrites.Last(write => write.Name == "SetpointAngularSpeed").Value);
+        Assert.Equal(expectedRaw, writtenRaw);
+
+        // AMR_Main_OB divides by ten for the FB (mrad/s), then multiplies by ten for AMRSystem.
+        var fbCommand = writtenRaw / 10;
+        session.Change(OpcUaField.RemoteAngularSpeed, new DataValue(Variant.From((short)fbCommand)));
+        session.Change(OpcUaField.RemoteAngularSpeedSetpoint, new DataValue(Variant.From(fbCommand * 10)));
+        session.Change(OpcUaField.RemoteHasAngularSpeedSetpoint, new DataValue(Variant.From(true)));
+        session.Change(OpcUaField.RemoteActualAngularSpeed, new DataValue(Variant.From(fbCommand * 10)));
+        ControllerTelemetry feedback;
+        do { feedback = Assert.IsType<ControllerTelemetry>(await connection.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(5))); }
+        while (feedback.RemoteActualAngularSpeed != requested);
+        Assert.Equal(requested, feedback.RemoteAngularSpeed);
+        Assert.Equal(expectedRaw, feedback.RemoteAngularSpeedSetpoint);
+        Assert.True(feedback.RemoteHasAngularSpeedSetpoint);
+        Assert.Equal(ControllerDisplay.Speed(requested),
+            ControllerDisplay.AcceptedSpeed(feedback.RemoteAngularSpeedSetpoint, feedback.RemoteHasAngularSpeedSetpoint, 10000));
+        Assert.Equal(ControllerDisplay.Speed(requested), ControllerDisplay.Speed(feedback.RemoteActualAngularSpeed));
     }
 
     [Theory]

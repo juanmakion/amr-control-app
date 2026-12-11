@@ -8,7 +8,8 @@ Este documento describe los puntos relevantes para diagnosticar el control OPC U
 2. `AMRControlApp.App\Views\ControllerPage.xaml.cs` entrega los eventos al ViewModel.
 3. `AMRControlApp.Core\Services\JoystickMath.cs` aplica la zona muerta y la curva cuadrática. `ShapeAxes` utiliza positivo para avance e izquierda; `RequestedSpeed` calcula un valor diagnóstico en unidades del PLC, limitado y redondeado.
 4. `AMRControlApp.App\ViewModels\ControllerViewModel.cs`, en `Push` y `UpdateRequestedSpeeds`, calcula `RequestedLinearSpeed` a partir del joystick, el límite de velocidad de la UI y `MaxLinearSpeed` recibido del PLC. El resultado es `short?` y está en mm/s. Si falta un límite válido, un valor no nulo no debe suponerse disponible.
-5. `AMRControlApp.App\Views\ControllerPage.xaml` muestra por separado la velocidad solicitada y `RemoteLinearSpeed`, el comando notificado por el PLC. La velocidad real remota se lee de `AMRSystemRemote/Kinematics`, no de la consigna. Una escritura aceptada no demuestra que el PLC haya ejecutado el movimiento.
+5. `RequestedAngularSpeed` se calcula con `MaxAngularSpeed` en mrad/s (`AMR_KinematicsLimits.s7res`). El transporte OPC UA multiplica por 10 al escribir el DInt `SetpointsRemote/Kinematics/AngularSpeed`, cuya unidad es 0,1 mrad/s. El OB divide por 10 para el FB y multiplica por 10 para el setpoint efectivo de AMRSystem. Escribir 1000 sin esta conversión producía 100 mrad/s aceptados, en vez de 1000.
+6. `AMRControlApp.App\Views\ControllerPage.xaml` muestra JOYSTICK, ACCEPTED (los `*SpeedSetpoint` de AMRSystemRemote, condicionados por sus `Has*Setpoint`) y REAL. La velocidad real remota se lee de `AMRSystemRemote/Kinematics`, no de la consigna. La UI convierte a m/s y rad/s, siempre con tres decimales y unidades en la columna final. Una escritura aceptada no demuestra que el PLC haya ejecutado el movimiento.
 
 ## Puntos de arquitectura que estudiar
 

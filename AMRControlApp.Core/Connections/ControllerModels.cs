@@ -49,6 +49,7 @@ public record ControllerTelemetry(double? BatteryPercent = null, ControllerError
     public float? RemoteActualXSpeed { get; init; }
     public float? RemoteActualYSpeed { get; init; }
     public int? RemoteLinearSpeedSetpoint { get; init; }
+    /// <summary>Raw PLC effective setpoint in 0.1 mrad/s; unlike RemoteActualAngularSpeed, not converted to mrad/s.</summary>
     public int? RemoteAngularSpeedSetpoint { get; init; }
     public int? RemoteXSpeedSetpoint { get; init; }
     public int? RemoteYSpeedSetpoint { get; init; }
@@ -90,6 +91,7 @@ public record ControllerTelemetry(double? BatteryPercent = null, ControllerError
 public sealed record ControllerRemoteControlState(byte ControlOwner, bool ACAControlAccepted, bool ACAControlActive,
     bool CommunicationOk, bool RemoteDriveEnabled, bool SafetyOk, byte OperatingMode, bool RemoteFault);
 
+/// <summary>PLC limits in mm/s and mrad/s (accelerations in mm/s2 and mrad/s2), not 0.1 mrad/s.</summary>
 public sealed record ControllerKinematicLimits(short? MaxLinearSpeed = null, short? MaxAngularSpeed = null,
     short? MaxLinearAcceleration = null, short? MaxLinearDeceleration = null,
     short? MaxAngularAcceleration = null, short? MaxAngularDeceleration = null);

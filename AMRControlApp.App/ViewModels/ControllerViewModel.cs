@@ -45,11 +45,8 @@ public partial class ControllerViewModel : ObservableObject
     private bool ShouldReleaseControl => ControlRequested || (LinkState == LinkState.Connected && RemoteStatus is { ACAControlAccepted: true } or { ACAControlActive: true });
     public string ControlButtonText => ShouldReleaseControl ? "RELEASE" : "REQUEST";
     public bool CanToggleControl => ShouldReleaseControl ? CanReleaseControl : CanRequestControl;
-    public string OperatingModeText => RemoteStatus is { } status
-        ? $"Mode: {status.OperatingMode}: {OperationModeName(status.OperatingMode)}{StaleSuffix}"
-        : "Mode: --";
+    public string OperatingModeText => ControllerDisplay.Mode(RemoteStatus?.OperatingMode) + StaleSuffix;
     public string IpAddressText => string.IsNullOrWhiteSpace(_service.ActiveAddress) ? "--" : _service.ActiveAddress;
-    private static string OperationModeName(int mode) => mode switch { 0 => "None", 1 => "Auto", 2 => "Maintenance", 3 => "MBR", _ => "Unknown" };
     public string RemoteStatusText => RemoteStatus is not { } status ? "PLC ownership status unavailable" :
         $"PLC ownership status{StaleSuffix}\nControlOwner: {status.ControlOwner}\nACAControlAccepted: {YesNo(status.ACAControlAccepted)}\nACAControlActive: {YesNo(status.ACAControlActive)}\nCommunicationOk: {YesNo(status.CommunicationOk)}\nRemoteDriveEnabled: {YesNo(status.RemoteDriveEnabled)}\nSafetyOk: {YesNo(status.SafetyOk)}\nOperatingMode: {status.OperatingMode}\nRemoteFault: {YesNo(status.RemoteFault)}";
     private static string YesNo(bool value) => value ? "Yes" : "No";
@@ -83,52 +80,54 @@ public partial class ControllerViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(LinearExpansionText))] private bool _isLinearExpanded;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasConnectionError))] private string? _connectionErrorText;
     private string StaleSuffix => IsOpcUa && LinkState != LinkState.Connected ? " (stale)" : string.Empty;
-    public string LinearVelocityText => ActualLinearVelocity is { } value ? $"{value:0.###} mm/s{StaleSuffix}" : "--";
-    public string AngularVelocityText => ActualAngularVelocity is { } value ? $"{value:0.###} mrad/s{StaleSuffix}" : "--";
+    public string LinearVelocityText => $"{ControllerDisplay.Speed(ActualLinearVelocity)} m/s{StaleSuffix}";
+    public string AngularVelocityText => $"{ControllerDisplay.Speed(ActualAngularVelocity)} rad/s{StaleSuffix}";
     public string RemoteActualSpeedText => RemoteActualLinearSpeed is null && RemoteActualAngularSpeed is null &&
         RemoteActualXSpeed is null && RemoteActualYSpeed is null ? "--"
-        : $"Linear {RemoteActualLinearSpeed:0.###} mm/s, Angular {RemoteActualAngularSpeed:0.###} mrad/s, " +
-          $"X {RemoteActualXSpeed:0.###} mm/s, Y {RemoteActualYSpeed:0.###} mm/s{StaleSuffix}";
-    public string RemoteActualLinearSpeedText => RemoteActualLinearSpeed is { } value ? $"{value:0.###} mm/s{StaleSuffix}" : "--";
-    public string RemoteActualAngularSpeedText => RemoteActualAngularSpeed is { } value ? $"{value:0.###} mrad/s{StaleSuffix}" : "--";
-    public string RemoteActualXSpeedText => RemoteActualXSpeed is { } value ? $"{value:0.###}{StaleSuffix}" : "--";
-    public string RemoteActualYSpeedText => RemoteActualYSpeed is { } value ? $"{value:0.###}{StaleSuffix}" : "--";
+        : $"Linear {RemoteActualLinearSpeedText} m/s, Angular {RemoteActualAngularSpeedText} rad/s, " +
+          $"X {RemoteActualXSpeedText} m/s, Y {RemoteActualYSpeedText} m/s";
+    public string RemoteActualLinearSpeedText => ControllerDisplay.Speed(RemoteActualLinearSpeed) + StaleSuffix;
+    public string RemoteActualAngularSpeedText => ControllerDisplay.Speed(RemoteActualAngularSpeed) + StaleSuffix;
+    public string RemoteActualXSpeedText => ControllerDisplay.Speed(RemoteActualXSpeed) + StaleSuffix;
+    public string RemoteActualYSpeedText => ControllerDisplay.Speed(RemoteActualYSpeed) + StaleSuffix;
     public string LifterHeightText => LifterActualHeightMm is { } value ? $"{value:0.###} mm{StaleSuffix}" : "--";
     public string PlcConnectedText => PlcConnected is { } value ? (value ? "Yes" : "No") + StaleSuffix : "--";
-    public string RemoteLinearSpeedText => RemoteLinearSpeed is { } value ? $"{value} mm/s{StaleSuffix}" : "--";
-    public string RemoteAngularSpeedText => RemoteAngularSpeed is { } value ? $"{value} mrad/s{StaleSuffix}" : "--";
-    public string AcceptedLinearSpeedText => RemoteHasLinearSpeedSetpoint == true && RemoteLinearSpeedSetpoint is { } value ? $"{value} mm/s{StaleSuffix}" : "--";
-    public string AcceptedAngularSpeedText => RemoteHasAngularSpeedSetpoint == true && RemoteAngularSpeedSetpoint is { } value ? $"{value / 10.0:0.###} mrad/s{StaleSuffix}" : "--";
-    public string AcceptedXSpeedText => RemoteHasXSpeedSetpoint == true && RemoteXSpeedSetpoint is { } value ? $"{value}{StaleSuffix}" : "--";
-    public string AcceptedYSpeedText => RemoteHasYSpeedSetpoint == true && RemoteYSpeedSetpoint is { } value ? $"{value}{StaleSuffix}" : "--";
+    public string RemoteLinearSpeedText => ControllerDisplay.Speed(RemoteLinearSpeed) + StaleSuffix;
+    public string RemoteAngularSpeedText => ControllerDisplay.Speed(RemoteAngularSpeed) + StaleSuffix;
+    public string AcceptedLinearSpeedText => ControllerDisplay.AcceptedSpeed(RemoteLinearSpeedSetpoint, RemoteHasLinearSpeedSetpoint) + StaleSuffix;
+    public string AcceptedAngularSpeedText => ControllerDisplay.AcceptedSpeed(RemoteAngularSpeedSetpoint, RemoteHasAngularSpeedSetpoint, 10000) + StaleSuffix;
+    public string AcceptedXSpeedText => ControllerDisplay.AcceptedSpeed(RemoteXSpeedSetpoint, RemoteHasXSpeedSetpoint) + StaleSuffix;
+    public string AcceptedYSpeedText => ControllerDisplay.AcceptedSpeed(RemoteYSpeedSetpoint, RemoteHasYSpeedSetpoint) + StaleSuffix;
     public string JoystickOkText => JoystickOk is { } value ? YesNo(value) + StaleSuffix : "--";
     public string JoystickSequenceText => _service.JoystickCommittedSequence?.ToString() ?? "--";
     public string JoystickDeadmanText => YesNo(_service.JoystickCommittedDeadman);
-    public string RequestedLinearSpeedText => RequestedLinearSpeed is { } value ? $"{value} mm/s" : "--";
-    public string RequestedAngularSpeedText => RequestedAngularSpeed is { } value ? $"{value} mrad/s" : "--";
+    public string RequestedLinearSpeedText => ControllerDisplay.Speed(RequestedLinearSpeed);
+    public string RequestedAngularSpeedText => ControllerDisplay.Speed(RequestedAngularSpeed);
     public string LinearExpansionText => IsLinearExpanded ? "v" : ">";
-    public string BrandText => BrandCode is { } code ? $"code {code}" : "--";
+    public string BrandText => ControllerDisplay.Brand(BrandCode);
     public string ModelText => string.IsNullOrWhiteSpace(Model) ? "--" : Model.Trim();
     public string SerialNumberText => string.IsNullOrWhiteSpace(SerialNumber) ? "--" : SerialNumber.Trim();
     public string KinematicLimitsText => KinematicLimits is not { } limits ? "Unavailable" :
-        $"Max linear speed: {FormatLimit(limits.MaxLinearSpeed, "mm/s")}\n" +
-        $"Max angular speed: {FormatLimit(limits.MaxAngularSpeed, "mrad/s")}\n" +
+        $"Max linear speed: {FormatLimit(limits.MaxLinearSpeed, "m/s", 1000)}\n" +
+        $"Max angular speed: {FormatLimit(limits.MaxAngularSpeed, "rad/s", 1000)}\n" +
         $"Max linear acceleration: {FormatLimit(limits.MaxLinearAcceleration, "mm/s�")}\n" +
         $"Max linear deceleration: {FormatLimit(limits.MaxLinearDeceleration, "mm/s�")}\n" +
         $"Max angular acceleration: {FormatLimit(limits.MaxAngularAcceleration, "mrad/s�")}\n" +
         $"Max angular deceleration: {FormatLimit(limits.MaxAngularDeceleration, "mrad/s�")}";
-    private string FormatLimit(short? value, string unit) => value is { } number ? $"{number} {unit}{StaleSuffix}" : "--";
+    private string FormatLimit(short? value, string unit, double unitsPerSi = 1) => value is { } number
+        ? $"{ControllerDisplay.Speed(number, unitsPerSi)} {unit}{StaleSuffix}" : "--";
     public bool HasConnectionError => !string.IsNullOrEmpty(ConnectionErrorText);
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(BatteryProgress), nameof(BatteryText), nameof(BatteryLow))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(BatteryProgress), nameof(BatteryFillWidth), nameof(BatteryText), nameof(BatteryLow))]
     private double _batteryPercent;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(BatteryText), nameof(BatteryLow))] private bool _hasTelemetry;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(BatteryFillWidth), nameof(BatteryText), nameof(BatteryLow))] private bool _hasTelemetry;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(PlateText))] private string _plate = string.Empty;
     public string PlateText => string.IsNullOrEmpty(Plate) ? "--" : Plate;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasErrors))] private string _errorsText = string.Empty;
 
     public double BatteryProgress => BatteryPercent / 100.0;
+    public double BatteryFillWidth => HasTelemetry ? Math.Clamp(BatteryProgress, 0, 1) * 34 : 0;
     public string BatteryText => HasTelemetry ? $"{BatteryPercent:0}%" : "--";
     public bool BatteryLow => HasTelemetry && BatteryPercent < 20;
     public bool HasErrors => !string.IsNullOrEmpty(ErrorsText);

@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AMRControlApp.Core\AMRControlApp.Core.csproj" />
+    <Compile Include="..\AMRControlApp.App\ViewModels\ControllerDisplay.cs" Link="ControllerDisplay.cs" />
   </ItemGroup>
 
 </Project>

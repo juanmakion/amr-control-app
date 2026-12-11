@@ -298,7 +298,8 @@ public sealed partial class OpcUaControllerConnection
         }
         public async Task WriteAngularAsync(short value, CancellationToken token)
         {
-            await WriteAsync(angular, Variant.From((int)value), token);
+            // PLC limits and publisher use mrad/s; SetpointsRemote uses 0.1 mrad/s.
+            await WriteAsync(angular, Variant.From((int)value * 10), token);
             await WriteAsync(hasAngular, Variant.From(true), token);
         }
         public Task WriteDeadmanAsync(bool value, CancellationToken token) => WriteAsync(deadman, Variant.From(value), token);

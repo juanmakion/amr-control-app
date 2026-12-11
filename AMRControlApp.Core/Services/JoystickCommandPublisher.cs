@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace KionController.Core.Services;
 
-/// <summary>Ordered command transport.</summary>
+/// <summary>Ordered command transport; linear input is mm/s and angular input is mrad/s, before wire conversion.</summary>
 public interface IJoystickCommandTransport
 {
     Task WriteLinearAsync(short value, CancellationToken cancellationToken);
